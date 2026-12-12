@@ -77,7 +77,7 @@ final class Batch112Tests: XCTestCase {
     /// B116: the last fix at the door is too rough to use, and the last good one is just outside a 25 m circle
     func test_N12_9_aGoodFixInTheLastMinuteInsideTheCircle_isAnArrival() {
         let home = PlaceInfo(id: "home", name: "Home", point: at(0, 0), radiusM: 25)
-        let tail = [sample(500, 300, 0), sample(545, 20, 0), sample(555, 28, 0), sample(560, 2, 0, acc: 40)]
+        let tail = [sample(480, 300, 0), sample(545, 20, 0), sample(555, 28, 0), sample(560, 2, 0, acc: 40)]
         let s = TripBuilder.shape(tail)
         XCTAssertEqual(s.lastFixes.count, 2, "the last 60 s, good fixes only")
         let ride = RoutedRide(id: "r", startAt: 0, distanceM: 5_000, shape: s)
