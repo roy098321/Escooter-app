@@ -60,6 +60,58 @@ final class RideToolsStoreTests: XCTestCase {
         XCTAssertTrue(try q.stops(rideId: "A").isEmpty)
     }
 
+    /// N12-9: a day swallowed by one ride (6 h stop) is split into the two rides it was; joining them again gives the same ride back
+    func testSplitAtTheStopGivesBothRidesBack() throws {
+        let gapMs: Int64 = 6 * 3_600_000
+        try RideToolsSeed.ride(db, id: "A", startAt: t0)
+        try RideToolsSeed.ride(db, id: "B", startAt: t0 + gapMs, odoStartKm: 102.475, lat0: 10.0198)
+        let q = RideQueries(db)
+        let a = try XCTUnwrap(q.ride(id: "A")), b = try XCTUnwrap(q.ride(id: "B"))
+        try RideToolsService.merge(db, firstId: "A", secondId: "B", nowMs: t0 + 2 * gapMs, undoFolder: folder)
+        XCTAssertNil(try q.ride(id: "B"))
+        let stop = try XCTUnwrap(RideToolsService.splitCandidate(db, rideId: "A"))
+        XCTAssertEqual(stop.stopS, Double(gapMs) / 1000 - 495, accuracy: 1)
+
+        let newId = try RideToolsService.split(db, rideId: "A", stopId: stop.stopId, nowMs: t0 + 2 * gapMs)
+        let first = try XCTUnwrap(q.ride(id: "A")), second = try XCTUnwrap(q.ride(id: newId))
+        XCTAssertEqual(try q.sampleCount(rideId: "A"), 100)
+        XCTAssertEqual(try q.sampleCount(rideId: newId), 100)
+        XCTAssertEqual(first.endAt, a.endAt)
+        XCTAssertEqual(second.startAt, b.startAt)
+        XCTAssertEqual(second.endAt, b.endAt)
+        XCTAssertEqual(first.distanceM ?? 0, a.distanceM ?? -1, accuracy: 0.5)
+        XCTAssertEqual(second.distanceM ?? 0, b.distanceM ?? -1, accuracy: 0.5)
+        XCTAssertEqual(first.totalS ?? 0, a.totalS ?? -1, accuracy: 1)
+        XCTAssertEqual(second.totalS ?? 0, b.totalS ?? -1, accuracy: 1)
+        XCTAssertEqual(try q.samples(rideId: newId).first?.t, 0)
+        XCTAssertFalse(try q.stops(rideId: "A").contains { $0.id.hasPrefix("bridge-") })
+        XCTAssertNil(RideToolsService.splitCandidate(db, rideId: "A"))
+        XCTAssertFalse(RideToolsService.canUndoMerge(db), "the old Undo would bring back a third ride")
+    }
+
+    func testAShortStopIsNotOfferedForSplitting() throws {
+        try seedPair()
+        try RideToolsService.merge(db, firstId: "A", secondId: "B", nowMs: t0 + 2_000_000, undoFolder: folder)
+        XCTAssertNil(RideToolsService.splitCandidate(db, rideId: "A"))
+    }
+
+    /// N12-10: one press writes the choice, going back to what the weather says clears it
+    func testRoadWetAndBack() throws {
+        try RideToolsSeed.ride(db, id: "A", startAt: t0)
+        func wet() throws -> String? { try db.writer.read { try String.fetchOne($0, sql: "SELECT wetOverride FROM ride WHERE id = 'A'") } }
+        XCTAssertEqual(FactorUpdater.road(db, rideId: "A")?.isWet, false)
+        XCTAssertEqual(try FactorUpdater.setRoad(db, rideId: "A", wet: true)?.line, "Changed by you")
+        XCTAssertEqual(try wet(), "wet")
+        XCTAssertEqual(FactorUpdater.road(db, rideId: "A")?.isWet, true)
+        XCTAssertEqual(try FactorUpdater.setRoad(db, rideId: "A", wet: false)?.line, "No rain recorded")
+        XCTAssertNil(try wet())
+        // it rained: Dry is the rider's choice, Wet the weather's again
+        try db.writer.write { try $0.execute(sql: "UPDATE ride SET wet = 'heavy' WHERE id = 'A'") }
+        XCTAssertEqual(try FactorUpdater.setRoad(db, rideId: "A", wet: false)?.isWet, false)
+        XCTAssertEqual(try wet(), "dry")
+        XCTAssertEqual(try FactorUpdater.setRoad(db, rideId: "A", wet: true)?.isWet, true)
+    }
+
     func testTrimDoesNotDeleteAndResetBringsBackTheOriginal() throws {
         try RideToolsSeed.ride(db, id: "A", startAt: t0)
         let q = RideQueries(db)

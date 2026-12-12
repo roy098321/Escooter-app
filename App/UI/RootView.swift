@@ -227,6 +227,8 @@ enum UIShot {
                 RidesListView(preview: RidesPreview.long())
                     .tabBarClearance()
                     .floatingTabBar(selection: .constant(1))
+            case "home-days-left":
+                HomeView(preview: HomePreview.input("home-ready"), previewExpiryMs: Int64(Date().timeIntervalSince1970 * 1000) + 5 * 86_400_000 + 3_600_000)
             case "home-bottom":
                 HomeView(preview: HomePreview.input("home-ready"))
                     .tabBarClearance()

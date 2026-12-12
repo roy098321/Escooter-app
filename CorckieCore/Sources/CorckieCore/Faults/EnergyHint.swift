@@ -89,7 +89,7 @@ public enum EnergyRules {
 }
 
 public enum EnergySkip: String, Codable, Sendable {
-    case gaps, short, wheelOverGps, noRoute, detour, noMatch, firmware
+    case gaps, short, wheelOverGps, noRoute, detour, noMatch, firmware, wet
 }
 
 public enum EnergyStep: String, Codable, Sendable {
@@ -105,7 +105,17 @@ public enum EnergyStep: String, Codable, Sendable {
     case pumped
 }
 
+/// N12-10: what the last compared ride did, so it can be taken back when the rider says the road was wet
+public struct EnergyLast: Codable, Equatable, Sendable {
+    public var rideId: String
+    public var ratio: Double
+    public var stepBefore: EnergyStep
+    public var stepRidesBefore: Int
+    public var stepAfter: EnergyStep
+}
+
 public struct EnergyScooter: Codable, Equatable, Sendable {
+    public var last: EnergyLast?
     /// The normal: clean rides that matched (oldest first)
     public var pool: [EnergyRide] = []
     public var cleanRides = 0
@@ -140,6 +150,7 @@ public enum EnergyHint {
         if r.gapS > EnergyRules.maxGapS { return .gaps }
         if r.distanceKm < EnergyRules.minKm || r.energyWh <= 0 { return .short }
         if let w = r.wheelOverGps, w > EnergyRules.wheelOverGpsMax || w < EnergyRules.wheelOverGpsMin { return .wheelOverGps }
+        if r.wet { return .wet }                // N12-10: a wet road costs energy by itself
         if r.routeId == nil { return .noRoute }
         return nil
     }
@@ -221,7 +232,10 @@ public enum EnergyHint {
     public static func ride(_ book: inout EnergyBook, scooterId: String, _ r: EnergyRide, packWh: Double?) -> Outcome {
         var s = book.scooters[scooterId] ?? EnergyScooter()
         let before = s.step
-        defer { book.scooters[scooterId] = s }
+        defer {
+            if s.last?.rideId == r.rideId { s.last?.stepAfter = s.step }
+            book.scooters[scooterId] = s
+        }
         // a firmware change starts a new normal (A29)
         if let fw = r.firmware {
             if let known = s.firmware, known != fw { s = EnergyScooter(); s.firmware = fw; return Outcome(skipped: .firmware, ratio: nil, stepBefore: before, stepAfter: s.step) }
@@ -238,6 +252,7 @@ public enum EnergyHint {
         let x = raw
         let t = threshold(s)
         s.ratios.append(x)
+        s.last = EnergyLast(rideId: r.rideId, ratio: x, stepBefore: before, stepRidesBefore: s.stepRides, stepAfter: before)
         if s.ratios.count > 20 { s.ratios.removeFirst(s.ratios.count - 20) }
         if let rise = r.motorRiseC { s.lastRiseC.append(rise); if s.lastRiseC.count > 20 { s.lastRiseC.removeFirst() } }
         // only rides near the normal teach the normal (a creep must not drag the normal up with it)
@@ -287,6 +302,27 @@ public enum EnergyHint {
             if backDown { s.step = .quiet; s.ratios = [] }
         }
         return Outcome(skipped: nil, ratio: x, stepBefore: before, stepAfter: s.step)
+    }
+
+    /// N12-10: the rider marked this ride's road wet after it was counted: it leaves the normal, and when it was the last compared ride
+    /// its ratio and the step it caused go back too. Returns true when something changed.
+    @discardableResult
+    public static func leaveOut(_ book: inout EnergyBook, rideId: String) -> Bool {
+        var changed = false
+        for (id, scooter) in book.scooters {
+            var s = scooter
+            s.pool.removeAll { $0.rideId == rideId }
+            if let last = s.last, last.rideId == rideId {
+                if s.ratios.last == last.ratio, s.step == last.stepAfter {
+                    s.ratios.removeLast()
+                    s.step = last.stepBefore
+                    s.stepRides = last.stepRidesBefore
+                }
+                s.last = nil
+            }
+            if s != scooter { book.scooters[id] = s; changed = true }
+        }
+        return changed
     }
 
     /// B111 (hotfix .11): the ride's `wet` / `wetOverride` columns are TEXT ("dry", "rain", …). The rider's override wins; anything

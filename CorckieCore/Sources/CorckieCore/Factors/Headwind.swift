@@ -203,7 +203,7 @@ public enum RideWeatherCalc {
         return counted.contains { $0 >= T.t71HeavyMmPerH } ? "heavy" : "light"
     }
 
-    /// `wetOverride` ("wet" / "dry", offered Nov-Mar) wins over the weather.
+    /// `wetOverride` ("wet" / "dry", N12-10: the Road button on the ride) wins over the weather.
     public static func applyOverride(_ wet: String?, override: String?) -> String? {
         switch override {
         case "dry": return "dry"

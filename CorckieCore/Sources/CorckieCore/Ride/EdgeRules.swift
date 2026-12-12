@@ -89,6 +89,54 @@ public enum AppExpiry {
         }
     }
 
+    // MARK: N12-11 days left (direct installs only)
+
+    public static let dayMs: Int64 = 86_400_000
+    /// A free Apple ID signs for this long
+    public static let signedDays = 7
+
+    /// A build put on the phone directly carries the list of phones it is signed for; TestFlight and App Store builds never do.
+    public static func isDirectInstall(provisionedDevices: Int) -> Bool { provisionedDevices > 0 }
+
+    /// The profile inside the app is only renewed by a new install, not by a refresh in SideStore, so "I refreshed it" counts 7 days
+    /// from that tap; the later of the two wins.
+    public static func expiry(profileMs: Int64, refreshedAtMs: Int64?) -> Int64 {
+        max(profileMs, refreshedAtMs.map { $0 + Int64(signedDays) * dayMs } ?? profileMs)
+    }
+
+    public struct DaysLeft: Equatable, Sendable {
+        public enum Level: Equatable, Sendable { case calm, soon, last, passed }
+        public var level: Level
+        public var text: String
+    }
+
+    /// Whole days, rounded down. A date that has passed while the app still opens means it was refreshed and the tap was missed.
+    public static func daysLeft(expiryMs: Int64, nowMs: Int64) -> DaysLeft {
+        let left = expiryMs - nowMs
+        if left <= 0 { return DaysLeft(level: .passed, text: "Refreshed?") }
+        let days = Int(left / dayMs)
+        switch days {
+        case 0: return DaysLeft(level: .last, text: "Last day")
+        case 1: return DaysLeft(level: .soon, text: "1 day left")
+        case 2: return DaysLeft(level: .soon, text: "2 days left")
+        default: return DaysLeft(level: .calm, text: "\(days) days left")
+        }
+    }
+
+    /// "CorckieApp stops working on Thu 17 Dec."
+    public static func stopsLine(expiryMs: Int64, nowMs: Int64, utcOffsetMin: Int) -> String {
+        guard expiryMs > nowMs else { return "The date on this phone has passed." }
+        let day = Int((expiryMs + Int64(utcOffsetMin) * 60_000) / dayMs)
+        let key = RideListLogic.dayKey(day).split(separator: "-").compactMap { Int($0) }
+        let week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(day + 4) % 7]
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        guard key.count == 3, (1...12).contains(key[1]) else { return "CorckieApp stops working soon." }
+        return "CorckieApp stops working on \(week) \(key[2]) \(months[key[1] - 1])."
+    }
+
+    public static let refreshLine = "Refresh it in SideStore for \(signedDays) more days."
+    public static let refreshedButton = "I refreshed it"
+
     public static let reminderTitle = "CorckieApp expires tomorrow"
     public static let reminderBody = "Refresh it in SideStore so it keeps recording. Your rides are safe."
 }

@@ -1,5 +1,36 @@
 [
   {
+    "version": "112.131226.00",
+    "headline": "Days left, road wet or dry",
+    "items": [
+      {
+        "symbol": "clock",
+        "title": "Days left on Home",
+        "line": "Shows how long the app keeps opening. After a refresh in SideStore, tap it and press I refreshed it."
+      },
+      {
+        "symbol": "drop",
+        "title": "Road: dry or wet",
+        "line": "On a ride's page, one press says the road was wet. The app learns what a wet road costs you."
+      },
+      {
+        "symbol": "shekelsign.circle",
+        "title": "Money that adds up",
+        "line": "Saved per km follows the week, month or year you picked. Overall counts all your scooters."
+      },
+      {
+        "symbol": "scissors",
+        "title": "A long stop is a new ride",
+        "line": "Over 45 minutes, or a charge, starts a new ride. An older joined ride can be split on its page."
+      }
+    ],
+    "smallerFixes": 2,
+    "full": [
+      "Arriving just outside a place's circle now counts as arriving there.",
+      "Scooter paid off counts only what you saved riding that scooter."
+    ]
+  },
+  {
     "version": "111.291126.14",
     "headline": "Stats in tabs, clearer routes",
     "items": [

@@ -35,6 +35,12 @@ enum EnergyHintService {
         Log.info(source: "tyre", "E4: \(out.skipped.map { "skipped (\($0.rawValue))" } ?? String(format: "ratio %.3f", out.ratio ?? 0)) \u{00B7} \(out.stepBefore.rawValue) -> \(out.stepAfter.rawValue)")
     }
 
+    /// N12-10: the rider marked the ride's road wet: the hint leaves it out
+    static func roadWet(rideId: String, _ db: AppDatabase) {
+        var b = book(db)
+        if EnergyHint.leaveOut(&b, rideId: rideId) { save(db, b) }
+    }
+
     /// 1-s readings (speed, volts × amps) for the load estimate
     static func points(_ frames: [ScooterFrame]) -> [LoadEstimate.Point] {
         var out: [LoadEstimate.Point] = []

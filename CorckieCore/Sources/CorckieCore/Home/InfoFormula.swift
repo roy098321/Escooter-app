@@ -96,15 +96,17 @@ public enum InfoFormula {
         let g = round(grossIls), e = round(electricityIls)
         let d = kmDecimals(km)
         let kmText = String(format: "%.\(d)f", round(km, d))
+        var based = [InfoBasedOn("Car", String(format: "%.0f L / 100 km", lPer100), link: .costSettings),
+                     InfoBasedOn("Electricity", String(format: "%.2f \u{20AA} / kWh", rate), link: .costSettings),
+                     InfoBasedOn("Fuel price", "by month", link: .priceHistory)]
+        if let perKm = periodPerKm(savedIls: round(g - e), km: km) { based.append(InfoBasedOn("Saved per km", OverallCalc.perKmText(perKm))) }
+        based.append(InfoBasedOn("Charging", "~" + String(format: "%.1f", charges) + " full charges"))
         return InfoContent(
             lead: "Fuel money you didn't spend, minus charging.",
             formula: [InfoFormulaRow("Car fuel for \(kmText) km", g, unit: "\u{20AA}", role: .start),
                       InfoFormulaRow("Electricity", e, unit: "\u{20AA}", role: .minus),
                       InfoFormulaRow("Saved", round(g - e), unit: "\u{20AA}", role: .result)],
-            basedOn: [InfoBasedOn("Car", String(format: "%.0f L / 100 km", lPer100), link: .costSettings),
-                      InfoBasedOn("Electricity", String(format: "%.2f \u{20AA} / kWh", rate), link: .costSettings),
-                      InfoBasedOn("Fuel price", "by month", link: .priceHistory),
-                      InfoBasedOn("Charging", "~" + String(format: "%.1f", charges) + " full charges")])
+            basedOn: based)
     }
 
     /// Overall (Stats): the lifetime numbers
@@ -116,39 +118,35 @@ public enum InfoFormula {
                        InfoFormulaRow("Electricity spent", e, unit: "\u{20AA}", role: .minus),
                        InfoFormulaRow("Saved", round(f - e), unit: "\u{20AA}", role: .result)]
         }
-        var based = [InfoBasedOn("Total distance", OverallCalc.km(s.totalKm) + " (odometer)"),
-                     InfoBasedOn("With CorckieApp", OverallCalc.km(s.kmWithApp) + " (logged rides)"),
+        var based = [InfoBasedOn("Total distance", OverallCalc.km(s.totalKm)),
+                     InfoBasedOn("With CorckieApp", OverallCalc.km(s.kmWithApp) + " (your rides)"),
                      InfoBasedOn("Before the app", OverallCalc.km(s.kmBefore) + " (estimate)", link: .priceHistory),
                      InfoBasedOn("Full charges used", String(format: "%.1f", s.fullCharges)),
                      InfoBasedOn("Fuel not burnt", OverallCalc.litres(s.carLitres))]
         if s.usesUnverifiedPrice { based.append(InfoBasedOn("Fuel price", "unverified, please check it", link: .priceHistory)) }
         return InfoContent(
-            lead: "Your scooter's lifetime numbers, from its odometer.",
+            lead: s.scopeLabel.map { "All your rides since the start, " + ($0 == allScooters ? "on " : "only on ") + $0 + "." } ?? "All your rides since the start.",
             formula: formula, basedOn: based,
             caveat: "Money is counted month by month at the price valid then, and CO\u{2082} avoided is an estimate (petrol minus grid electricity).")
     }
 
+    /// N12-8: the label when the numbers cover the whole Garage
+    public static let allScooters = "all scooters"
+
+    /// N12-8: a Stats period's saved per km: its shown saved money divided by its shown distance (nil without km)
+    public static func periodPerKm(savedIls: Double, km: Double) -> Double? {
+        guard round(km, kmDecimals(km)) > 0 else { return nil }
+        return shownPerKm(saved: max(0, savedIls), km: km, kmDecimals: kmDecimals(km))
+    }
+
     /// the shown lifetime per-km value (the tile uses the same number as the sheet)
     public static func shownPerKm(_ s: OverallStats) -> Double? {
-        if let v = s.perKmValue { return s.hasFuelPrice ? v.perKm : nil }   // hotfix .14: last 30 days (or lifetime)
         guard OverallCalc.savedPerKm(s) != nil else { return nil }
         return shownPerKm(saved: max(0, shownSaved(gross: s.fuelSavedIls, electricity: s.electricityIls)), km: s.totalKm, kmDecimals: kmDecimals(s.totalKm))
     }
 
     /// Saved per km (Stats): lifetime saved divided by lifetime km
     public static func perKm(_ s: OverallStats) -> InfoContent {
-        if let v = s.perKmValue {
-            // hotfix .14 (owner 27 Nov): the last 30 days, so it follows today's prices; lifetime when the window is too small
-            let d = kmDecimals(v.km)
-            return InfoContent(
-                lead: v.isWindow ? "What every kilometre by scooter instead of car saved you in the last \(SavingsRule.windowDays) days."
-                                 : "What every kilometre by scooter instead of car saves you. Fewer than \(Int(SavingsRule.windowMinKm)) km in the last \(SavingsRule.windowDays) days, so this is the lifetime number.",
-                formula: [InfoFormulaRow(v.isWindow ? "Saved, last \(SavingsRule.windowDays) days" : "Saved, lifetime", v.savedIls, unit: "\u{20AA}", role: .start),
-                          InfoFormulaRow("Distance", round(v.km, d), decimals: d, unit: "km", role: .divide),
-                          InfoFormulaRow("Saved per km", v.perKm, unit: "\u{20AA}", role: .result)],
-                basedOn: [InfoBasedOn("Car", String(format: "%.0f L / 100 km", s.carLPer100km), link: .costSettings),
-                          InfoBasedOn("Fuel price", "each ride's day", link: .priceHistory)])
-        }
         let saved = max(0, shownSaved(gross: s.fuelSavedIls, electricity: s.electricityIls))
         let d = kmDecimals(s.totalKm)
         let km = round(s.totalKm, d)

@@ -38,27 +38,28 @@ struct StatsQueries {
     }
 
     /// F-01: every real ended ride and short hop with its km and battery used (the shown value when there is one), plus the odometer
-    /// at the first ride's start and the newest odometer reading.
-    func overallRows() throws -> (rides: [(startAt: Int64, offsetMin: Int, km: Double, usedPct: Double?)], firstOdoKm: Double?, latestOdoKm: Double?) {
+    /// at the first ride's start. N12-8: the pre-app estimate belongs to the scooter of the rider's first ride (the one the purchase
+    /// date and odometer in Settings are about), whichever scooter is active now, so only that scooter's rides are read.
+    func overallRows() throws -> (rides: [(startAt: Int64, offsetMin: Int, km: Double, usedPct: Double?)], firstOdoKm: Double?, scooterId: String?) {
         try database.writer.read { db in
             let rows = try Row.fetchAll(db, sql: """
-                SELECT startAt, utcOffsetMin, distanceM, COALESCE(usedPctShown, usedPct) AS used, odoStartKm, odoEndKm FROM ride
-                WHERE endAt IS NOT NULL AND kind IN ('ride', 'shortHop') AND isSimulated = 0 AND \(BatteryDoor.rides()) ORDER BY startAt
+                SELECT startAt, utcOffsetMin, distanceM, COALESCE(usedPctShown, usedPct) AS used, odoStartKm, scooterId FROM ride
+                WHERE endAt IS NOT NULL AND kind IN ('ride', 'shortHop') AND isSimulated = 0 ORDER BY startAt
                 """)
+            let owner: String? = rows.first?["scooterId"]
             var rides: [(startAt: Int64, offsetMin: Int, km: Double, usedPct: Double?)] = []
             var firstOdo: Double?
-            var latest: Double?
             for r in rows {
+                let scooter: String? = r["scooterId"]
+                guard scooter == owner else { continue }
                 let offset: Int? = r["utcOffsetMin"]
                 let distance: Double? = r["distanceM"]
                 let used: Double? = r["used"]
                 rides.append((r["startAt"], offset ?? 0, (distance ?? 0) / 1000, used))
                 let start: Double? = r["odoStartKm"]
-                let end: Double? = r["odoEndKm"]
                 if firstOdo == nil { firstOdo = start }
-                if let end { latest = max(latest ?? end, end) }
             }
-            return (rides, firstOdo, latest)
+            return (rides, firstOdo, owner)
         }
     }
 

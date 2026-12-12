@@ -68,10 +68,15 @@ final class TripService {
         let fixes = ((try? q.samples(rideId: id)) ?? []).filter { $0.lat != nil && $0.lon != nil }
         let destination = placeId(forKey: rideDestinationKey)
         let destName = destination.flatMap { try? routes.place(id: $0) }.flatMap { $0.name }
+        // N12-9: the battery at both ends of the leg (rested when known, else the first / last reading)
+        let pcts = ((try? q.samples(rideId: id)) ?? []).compactMap(\.batteryPct)
+        let startPct = r.startRestPct ?? pcts.first.map(Double.init)
+        let endPct = r.endRestPct ?? pcts.last.map(Double.init)
         let day = RideQueries.dayKey(startAt: r.endAt ?? r.startAt, utcOffsetMin: r.utcOffsetMin ?? TimeZone.current.secondsFromGMT() / 60)
         let leg = TripRules.Leg(rideId: id, destinationPlaceId: destination, destinationName: destName, endPlaceId: endPlace,
                                 startLat: fixes.first?.lat, startLon: fixes.first?.lon, endLat: fixes.last?.lat, endLon: fixes.last?.lon,
-                                dayKey: day, discarded: r.kind == "discarded")
+                                dayKey: day, discarded: r.kind == "discarded",
+                                startAtMs: r.startAt, endAtMs: r.endAt, startPct: startPct, endPct: endPct)
         let decision = TripRules.afterRide(leg, open: open)
         var shown = id
         // B103: a trip opened before .06 may still hold a discarded piece: leave it out of the merge

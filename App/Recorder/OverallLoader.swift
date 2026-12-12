@@ -31,35 +31,35 @@ enum OverallLoader {
 
     static func localDay(_ ms: Int64, offsetMin: Int) -> String { RideListLogic.dayKey(RideListLogic.localDay(startAt: ms, utcOffsetMin: offsetMin)) }
 
-    static func input(_ db: AppDatabase, nowMs: Int64, utcOffsetMin: Int) -> OverallInput {
+    /// What the pre-app estimate needs. `scooterId` (the Stats filter) on another scooter than the rider's first one: no estimate.
+    static func input(_ db: AppDatabase, nowMs: Int64, utcOffsetMin: Int, scooterId: String? = nil) -> OverallInput {
         let q = StatsQueries(db)
-        let data = try? q.overallRows()
+        var data = try? q.overallRows()
+        if let scooterId, data?.scooterId != scooterId { data = nil }
         let rides = (data?.rides ?? []).map { OverallRide(day: localDay($0.startAt, offsetMin: $0.offsetMin), km: $0.km, usedPct: $0.usedPct) }
         return OverallInput(purchaseDay: OverallSettings.purchaseDay(db), odometerAtPurchaseKm: OverallSettings.odometerAtPurchase(db),
-                            latestOdometerKm: data?.latestOdoKm, odometerAtFirstRideKm: data?.firstOdoKm, rides: rides,
+                            latestOdometerKm: nil, odometerAtFirstRideKm: data?.firstOdoKm, rides: rides,
                             carLPer100km: q.number(StatsQueries.fuelUseKey) ?? StatsPrices.defaultFuelLPer100km,
                             whPerPct: CalibrationUpdater.current(db).whPerPct, fuel: fuelHistory(db), electricity: electricityHistory(db),
                             todayDay: localDay(nowMs, offsetMin: utcOffsetMin))
     }
 
-    static func load(_ db: AppDatabase, nowMs: Int64 = FactorUpdater.nowMs(), utcOffsetMin: Int = RouteCardLoader.currentOffsetMin()) -> OverallStats {
-        var s = OverallCalc.compute(input(db, nowMs: nowMs, utcOffsetMin: utcOffsetMin))
-        // hotfix .14 (B114): the money is the rider's, by the same rule as the Stats periods, so no period shows more than the lifetime
-        let prices = StatsLoader.prices(db)
-        let all = (try? StatsQueries(db).rides(from: 0, to: nowMs + 86_400_000)) ?? []
-        let lifetime = SavingsRule.total(all, prices: prices)
-        s.riderSavedIls = lifetime.savedIls + s.preAppNetIls
-        s.perKmValue = SavedPerKmValue.make(window: SavingsRule.total(SavingsRule.window(all, nowMs: nowMs), prices: prices),
-                                            lifetimeSavedIls: lifetime.savedIls + s.preAppNetIls, lifetimeKm: lifetime.km + s.kmBefore)
-        return s
+    static func load(_ db: AppDatabase, nowMs: Int64 = FactorUpdater.nowMs(), utcOffsetMin: Int = RouteCardLoader.currentOffsetMin(),
+                     scooterId: String? = nil) -> OverallStats {
+        let s = OverallCalc.compute(input(db, nowMs: nowMs, utcOffsetMin: utcOffsetMin, scooterId: scooterId))
+        // B114 + N12-8: distance, money, petrol and CO\u{2082} all from the same rides, by the same rule as the Stats periods
+        let rides = (try? StatsQueries(db).rides(from: 0, to: nowMs + 86_400_000, scooterId: scooterId)) ?? []
+        var out = OverallCalc.onOneBasis(s, rides: rides, prices: StatsLoader.prices(db))
+        let garage = GarageService.registry(db)
+        if garage.scooters.count >= 2 { out.scopeLabel = scooterId.flatMap { garage.scooter($0)?.displayName } ?? InfoFormula.allScooters }
+        return out
     }
 
-    /// ST5: the four headline tiles of the Overall section (km on the odometer, money saved, litres of fuel not burnt, CO2 not emitted)
+    /// ST5: the four headline tiles of the Overall section (km ridden, money saved, litres of fuel not burnt, CO2 not emitted)
     static func tiles(_ s: OverallStats) -> [(label: String, value: String)] {
         var out: [(label: String, value: String)] = [("Total distance", OverallCalc.km(s.totalKm))]
         if s.hasFuelPrice {
-            let saved = s.riderSavedIls.map { InfoFormula.round($0) } ?? InfoFormula.shownSaved(gross: s.fuelSavedIls, electricity: s.electricityIls)
-            out.append(("Saved", StatsCalc.money(max(0, saved))))   // hotfix .14 (B114)
+            out.append(("Saved", StatsCalc.money(s.shownSavedIls)))
         }
         out.append(("Fuel not burnt", OverallCalc.litres(s.carLitres)))
         out.append(("CO\u{2082} avoided", String(format: "%.0f kg", max(0, s.co2AvoidedKg))))

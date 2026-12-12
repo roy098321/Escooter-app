@@ -26,8 +26,11 @@ public struct RoutePathSample: Equatable, Sendable {
     public var lon: Double?
     public var hAccM: Double?
     public var odometerKm: Double?
+    /// N12-9: seconds from the ride's start (nil = unknown: no "last 60 s")
+    public var t: Double?
 
-    public init(lat: Double?, lon: Double?, hAccM: Double?, odometerKm: Double?) {
+    public init(lat: Double?, lon: Double?, hAccM: Double?, odometerKm: Double?, t: Double? = nil) {
+        self.t = t
         self.lat = lat
         self.lon = lon
         self.hAccM = hAccM
@@ -44,8 +47,11 @@ public struct TripShape: Equatable, Sendable {
     /// Two good fixes were more than 150 m apart (GPS lost for a while): the straight line between them is a guess, so
     /// this ride never creates a new variant
     public var hasGap: Bool
+    /// N12-9 (B116): the good fixes of the ride's last `TripBuilder.arrivalWindowS`, oldest first
+    public var lastFixes: [GeoPoint]
 
-    public init(start: GeoPoint?, end: GeoPoint?, path: [GeoPoint], hasGap: Bool = false) {
+    public init(start: GeoPoint?, end: GeoPoint?, path: [GeoPoint], hasGap: Bool = false, lastFixes: [GeoPoint] = []) {
+        self.lastFixes = lastFixes
         self.start = start
         self.end = end
         self.path = path
@@ -62,6 +68,8 @@ public enum TripBuilder {
     public static let pathStepM = 10.0
     /// Fixes further apart than this are a GPS gap
     public static let gapM = 150.0
+    /// N12-9 (B116): a good fix this close to the ride's end (s) inside a place's circle counts as arriving there
+    public static let arrivalWindowS = 60.0
 
     /// M11: start = first good fix, end = last good fix, each only when the odometer says it is within
     /// `endZoneM` of the ride's first / last odometer reading; otherwise that end is unknown (nil).
@@ -86,7 +94,17 @@ public enum TripBuilder {
         if fixes.count >= 2 {
             for i in 1..<fixes.count where Geo.distanceM(fixes[i - 1].point, fixes[i].point) > gapM { gap = true }
         }
-        return TripShape(start: startKnown ? first.point : nil, end: endKnown ? last.point : nil, path: path, hasGap: gap)
+        return TripShape(start: startKnown ? first.point : nil, end: endKnown ? last.point : nil, path: path, hasGap: gap,
+                         lastFixes: lastFixes(samples))
+    }
+
+    static func lastFixes(_ samples: [RoutePathSample]) -> [GeoPoint] {
+        guard let endT = samples.last?.t else { return [] }
+        return samples.compactMap { s -> GeoPoint? in
+            guard let t = s.t, endT - t <= arrivalWindowS, let lat = s.lat, let lon = s.lon else { return nil }
+            if let acc = s.hAccM, acc > T.t28GoodFixM { return nil }
+            return GeoPoint(lat: lat, lon: lon)
+        }
     }
 }
 
@@ -105,6 +123,34 @@ public enum PlaceMatcher {
     public static func reaches(_ place: PlaceInfo, _ point: GeoPoint, tripLengthM: Double) -> Bool {
         if let poly = place.outline { return PlaceOutline.contains(poly, point) }
         return Geo.distanceM(point, place.point) <= radiusM(of: place, tripLengthM: tripLengthM)
+    }
+
+    // MARK: N12-9 arrival (B116), for the app's records only; the spoken "ride over" keeps the place's own circle
+
+    /// The quiet arrival zone: 3× the place's own radius, at least 50 m and at most 150 m (never smaller than its circle)
+    public static let arrivalFactor = 3.0
+    public static let arrivalMinM = 50.0
+    public static let arrivalMaxM = 150.0
+
+    /// nil = no zone: an automatic circle is 100 m or more already, and a drawn outline says exactly where the place is
+    public static func arrivalZoneM(of place: PlaceInfo) -> Double? {
+        guard place.outline == nil, let r = place.radiusM else { return nil }
+        return max(r, min(arrivalMaxM, max(arrivalMinM, r * arrivalFactor)))
+    }
+
+    /// Where a ride arrived. In this order: the place that holds the last good fix; a place that held any good fix of the last
+    /// minute (the ride must still end within `arrivalMaxM` of it, so riding past a place is no arrival); the place whose arrival
+    /// zone holds the last good fix. The nearest place wins each time.
+    public static func arrival(last: GeoPoint, lastFixes: [GeoPoint], in places: [PlaceInfo], tripLengthM: Double) -> PlaceInfo? {
+        if let p = nearest(to: last, in: places, tripLengthM: tripLengthM) { return p }
+        func closest(_ list: [PlaceInfo]) -> PlaceInfo? {
+            list.min { Geo.distanceM(last, $0.point) < Geo.distanceM(last, $1.point) }
+        }
+        let touched = places.filter { p in
+            lastFixes.contains { reaches(p, $0, tripLengthM: tripLengthM) && Geo.distanceM($0, last) <= arrivalMaxM }
+        }
+        if let p = closest(touched) { return p }
+        return closest(places.filter { p in arrivalZoneM(of: p).map { Geo.distanceM(last, p.point) <= $0 } ?? false })
     }
 
     /// Overlaps → the nearest place wins (M11). nil when no place reaches the point.

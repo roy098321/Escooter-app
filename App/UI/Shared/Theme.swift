@@ -60,6 +60,9 @@ enum Theme {
     /// connected, OK, done
     static let ok = dynamic(light: 0x3FA45B, dark: 0x3FA45B)
 
+    /// N12-10: the Road button when it is Wet (white text on it)
+    static let wet = dynamic(light: 0x2674C8, dark: 0x2F7BCB)
+
     /// Every token by name, for the theme check (u61) and the readability page.
     static let all: [(name: String, light: UInt32, dark: UInt32)] = [
         ("background", 0xFFFFFF, 0x121212), ("card", 0xF8F3EB, 0x1F1F1F), ("cardDeep", 0xF4EADA, 0x1F1F1F), ("chip", 0xF3E7D3, 0x262626),

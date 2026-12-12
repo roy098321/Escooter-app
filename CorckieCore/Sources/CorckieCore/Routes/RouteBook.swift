@@ -115,7 +115,7 @@ public struct RouteBook: Equatable, Sendable {
         guard ride.distanceM >= Self.minTripM else { return plain(.tooShort) }
 
         // 1. a route that already exists
-        if let route = matchRoute(start: s, end: e, distanceM: ride.distanceM) {
+        if let route = matchRoute(start: s, end: e, distanceM: ride.distanceM, arrivedId: ends.end?.id) {
             if route.state == .dismissed { return plain(.dismissedRoute) }
             let assignment = assign(ride, to: route, makeID: makeID, update: &update)
             update.assignments = [assignment]
@@ -143,8 +143,10 @@ public struct RouteBook: Equatable, Sendable {
         let all = (mates + [ride]).sorted { $0.startAt < $1.startAt }
         guard let firstTrip = all.first, let fs = firstTrip.shape.start, let fe = firstTrip.shape.end else { return plain(.pending) }
         var sp = reverse ? ends.start : PlaceMatcher.nearest(to: fs, in: places, tripLengthM: firstTrip.distanceM)
+        // N12-9: an arrival just outside the circle is that place, not a new unnamed place next to it
+        var ep = reverse ? ends.end : PlaceMatcher.arrival(last: fe, lastFixes: firstTrip.shape.lastFixes, in: places, tripLengthM: firstTrip.distanceM)
+        if let a = sp?.id, a == ep?.id { return plain(.loop) }
         if sp == nil { sp = newPlace(at: fs, makeID: makeID, update: &update) }
-        var ep = reverse ? ends.end : PlaceMatcher.nearest(to: fe, in: places, tripLengthM: firstTrip.distanceM)
         if ep == nil { ep = newPlace(at: fe, makeID: makeID, update: &update) }
         guard let startPlace = sp, let endPlace = ep else { return plain(.pending) }
         let usual = Geo.median(all.map { $0.distanceM }) ?? ride.distanceM
@@ -172,11 +174,12 @@ public struct RouteBook: Equatable, Sendable {
 
     /// B24: the places whose circle holds the ride's first / last GPS point (nearest wins; a circle of nil = automatic, T60, for
     /// this ride's length). The first / last good fix is used even when the odometer says it came late (no route is made from it).
+    /// N12-9: the end also counts inside the place's arrival rules (`PlaceMatcher.arrival`).
     public func endPlaces(of ride: RoutedRide) -> (start: PlaceInfo?, end: PlaceInfo?) {
         let first = ride.shape.start ?? ride.shape.path.first
         let last = ride.shape.end ?? ride.shape.path.last
         let start = first.flatMap { PlaceMatcher.nearest(to: $0, in: places, tripLengthM: ride.distanceM) }
-        let end = last.flatMap { PlaceMatcher.nearest(to: $0, in: places, tripLengthM: ride.distanceM) }
+        let end = last.flatMap { PlaceMatcher.arrival(last: $0, lastFixes: ride.shape.lastFixes, in: places, tripLengthM: ride.distanceM) }
         return (start, end)
     }
 
@@ -194,7 +197,8 @@ public struct RouteBook: Equatable, Sendable {
     }
 
     /// The route whose two places both reach the trip's ends (nearest places win). Dismissed routes count, so they stay dismissed.
-    func matchRoute(start: GeoPoint, end: GeoPoint, distanceM: Double) -> RouteInfo? {
+    /// `arrivedId`: the place the ride arrived at by the arrival rules (N12-9), also when its last fix is just outside the circle.
+    func matchRoute(start: GeoPoint, end: GeoPoint, distanceM: Double, arrivedId: String? = nil) -> RouteInfo? {
         var best: (route: RouteInfo, d: Double)?
         for route in routes {
             guard let from = places.first(where: { $0.id == route.fromPlaceId }),
@@ -202,7 +206,8 @@ public struct RouteBook: Equatable, Sendable {
             let length = route.usualDistanceM > 0 ? route.usualDistanceM : distanceM       // M11: saved routes use their usual distance (S4)
             let dS = Geo.distanceM(start, from.point)
             let dE = Geo.distanceM(end, to.point)
-            if PlaceMatcher.reaches(from, start, tripLengthM: length), PlaceMatcher.reaches(to, end, tripLengthM: length) {
+            if PlaceMatcher.reaches(from, start, tripLengthM: length),
+               to.id == arrivedId || PlaceMatcher.reaches(to, end, tripLengthM: length) {
                 let d = dS + dE
                 if best == nil || d < best!.d { best = (route, d) }
             }

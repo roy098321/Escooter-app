@@ -130,7 +130,7 @@ struct RouteQueries {
 
     func pathSamples(rideId: String) throws -> [PathSampleRow] {
         try writer.read { db in
-            try PathSampleRow.fetchAll(db, sql: "SELECT lat, lon, hAccM, odometerKm FROM ride_sample WHERE rideId = ? ORDER BY t",
+            try PathSampleRow.fetchAll(db, sql: "SELECT lat, lon, hAccM, odometerKm, t FROM ride_sample WHERE rideId = ? ORDER BY t",
                                        arguments: [rideId])
         }
     }

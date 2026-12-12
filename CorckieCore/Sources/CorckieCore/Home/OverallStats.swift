@@ -121,14 +121,14 @@ public struct OverallStats: Equatable, Sendable {
     public var carLPer100km = StatsPrices.defaultFuelLPer100km
     /// Hotfix .14 (B114): the estimated km before the app, net (fuel minus electricity), added to the rider's saved money
     public var preAppNetIls = 0.0
-    /// Hotfix .14 (B114): the rider's money saved, every real ride of every scooter by `SavingsRule` + the pre-app estimate
-    /// (nil = not loaded: the older scooter-only net is shown)
-    public var riderSavedIls: Double?
-    /// Hotfix .14 (owner 27 Nov): saved per km over the last 30 days (or lifetime when the window is too small)
-    public var perKmValue: SavedPerKmValue?
+    public var preAppElectricityIls = 0.0
+    public var preAppLitres = 0.0
+    public var preAppKwh = 0.0
+    /// N12-8: whose rides these are, shown once the Garage has 2+ scooters: "all scooters" or the filtered scooter's name
+    public var scopeLabel: String?
 
-    /// What the Saved tile shows
-    public var shownSavedIls: Double { riderSavedIls ?? netSavedIls }
+    /// What the Saved tile shows: the shown fuel money minus the shown electricity (B32), never negative
+    public var shownSavedIls: Double { max(0, InfoFormula.shownSaved(gross: fuelSavedIls, electricity: electricityIls)) }
 
     public init() {}
 }
@@ -200,7 +200,12 @@ public enum OverallCalc {
             }
             let rate = input.electricity.value(on: day) ?? defaultElectricityIlsPerKwh
             line.electricityIls += wh / 1000 * rate
-            if pre { out.preAppNetIls += (input.fuel.value(on: day).map { km * carL * $0 } ?? 0) - wh / 1000 * rate }
+            if pre {
+                out.preAppNetIls += (input.fuel.value(on: day).map { km * carL * $0 } ?? 0) - wh / 1000 * rate
+                out.preAppElectricityIls += wh / 1000 * rate
+                out.preAppLitres += km * carL
+                out.preAppKwh += wh / 1000
+            }
             out.lifetimeKwh += wh / 1000
             byMonth[m] = line
         }
@@ -226,6 +231,31 @@ public enum OverallCalc {
         out.co2AvoidedKg = out.carLitres * co2KgPerLitrePetrol - out.lifetimeKwh * gridCo2KgPerKwh
         let usableWh = input.whPerPct * 100
         out.fullCharges = usableWh > 0 ? out.lifetimeKwh * 1000 / usableWh : 0
+        return out
+    }
+
+    // MARK: one basis (N12-8)
+
+    /// N12-8 (B115): every lifetime number from the same rides: the distance, the money, the petrol and the CO\u{2082} of `rides` (all
+    /// scooters, or one) by `SavingsRule`, the rule of the Stats periods, plus the pre-app estimate already in `s`.
+    public static func onOneBasis(_ s: OverallStats, rides: [StatsRide], prices: StatsPrices) -> OverallStats {
+        var out = s
+        let t = SavingsRule.total(rides, prices: prices)
+        out.kmWithApp = t.km
+        out.totalKm = t.km + s.kmBefore
+        out.electricityIls = t.electricityIls + s.preAppElectricityIls
+        out.fuelSavedIls = max(0, t.savedIls + s.preAppNetIls) + out.electricityIls
+        out.carLitres = t.litres + s.preAppLitres
+        out.lifetimeKwh = t.kWh + s.preAppKwh
+        out.co2AvoidedKg = out.carLitres * co2KgPerLitrePetrol - out.lifetimeKwh * gridCo2KgPerKwh
+        out.fullCharges = prices.packWh > 0 ? out.lifetimeKwh * 1000 / prices.packWh : 0
+        out.hasFuelPrice = s.hasFuelPrice || t.priced
+        if let history = prices.fuelHistory, !out.usesUnverifiedPrice {
+            out.usesUnverifiedPrice = rides.contains { r in
+                let day = RideListLogic.dayKey(RideListLogic.localDay(startAt: r.startAt, utcOffsetMin: r.utcOffsetMin))
+                return history.points.contains { $0.unverified && $0.validFrom <= day }
+            }
+        }
         return out
     }
 

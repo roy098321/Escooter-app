@@ -172,6 +172,82 @@ enum RideToolsService {
         return firstId
     }
 
+    // MARK: Split (N12-9)
+
+    /// The longest scooter-off stop between merged legs, when it is long enough to be two rides (`TripRules.maxLegStopS`); nil = none.
+    static func splitCandidate(_ database: AppDatabase, rideId: String) -> (stopId: String, stopS: Double)? {
+        let q = RideQueries(database)
+        guard let r = try? q.ride(id: rideId), r.trimStartAt == nil, !r.isOpen else { return nil }
+        let stops = ((try? q.stops(rideId: rideId)) ?? []).compactMap { s -> (stopId: String, stopS: Double)? in
+            guard s.id.hasPrefix("bridge-"), let end = s.endT else { return nil }
+            return (s.id, Double(end - s.startT) / 1000)
+        }
+        guard let longest = stops.max(by: { $0.stopS < $1.stopS }), longest.stopS > TripRules.maxLegStopS else { return nil }
+        return longest
+    }
+
+    /// Splits a merged ride at one of its bridge stops into the two rides it was made of. `rideId` keeps the first part.
+    /// Returns the id of the second part. Joining them again (`merge`) undoes it.
+    @discardableResult
+    static func split(_ database: AppDatabase, rideId: String, stopId: String, nowMs: Int64 = FactorUpdater.nowMs()) throws -> String {
+        let q = RideQueries(database)
+        guard let whole = try q.ride(id: rideId), whole.trimStartAt == nil, whole.endAt != nil,
+              let stop = try q.stops(rideId: rideId).first(where: { $0.id == stopId }), let cut = stop.endT,
+              stop.id.hasPrefix("bridge-") else {
+            throw RideToolsError.notMergeable("This ride cannot be split here.")
+        }
+        let rows = try q.samples(rideId: rideId)
+        guard rows.contains(where: { $0.t < cut }), rows.contains(where: { $0.t >= cut }) else {
+            throw RideToolsError.notMergeable("This ride cannot be split here.")
+        }
+        let newId = UUID().uuidString
+        let newStart = whole.startAt + cut
+        var second = whole
+        second.id = newId
+        second.startAt = newStart
+        var first = whole
+        first.endAt = whole.startAt + stop.startT
+        var extras = RideExtras.parse(try? q.setting(key: RideExtras.key(rideId: rideId)))
+        extras.stopTrimmedS = nil                      // the trimmed stop is no longer inside a ride
+        let extrasJSON = extras.json
+        let firstRow = first
+        let secondRow = second
+        try database.writer.write { db in
+            try firstRow.update(db)
+            try secondRow.insert(db)
+            // what the rider and the weather said about the whole ride holds for both parts
+            try db.execute(sql: """
+                UPDATE ride SET (loadLevel, loadKg, wetOverride, promptAnswer, excludedFromUsual, decoderVersion, calcVersion) =
+                (SELECT loadLevel, loadKg, wetOverride, promptAnswer, excludedFromUsual, decoderVersion, calcVersion FROM ride WHERE id = ?)
+                WHERE id = ?
+                """, arguments: [rideId, newId])
+            try db.execute(sql: "DELETE FROM stop WHERE id = ?", arguments: [stopId])
+            try db.execute(sql: "UPDATE ride_sample SET rideId = ?, t = t - ? WHERE rideId = ? AND t >= ?", arguments: [newId, cut, rideId, cut])
+            for table in ["gap", "stop"] {
+                try db.execute(sql: "UPDATE \(table) SET rideId = ?, startT = startT - ?, endT = endT - ? WHERE rideId = ? AND startT >= ?",
+                               arguments: [newId, cut, cut, rideId, cut])
+            }
+            try db.execute(sql: "UPDATE raw_chunk SET rideId = ? WHERE rideId = ? AND startAt >= ?",
+                           arguments: [newId, rideId, whole.startAt + (stop.startT + cut) / 2])
+            try db.execute(sql: "UPDATE charge SET afterRideId = ? WHERE afterRideId = ?", arguments: [newId, rideId])
+            try db.execute(sql: "DELETE FROM insight WHERE rideId = ?", arguments: [rideId])
+            try db.execute(sql: "DELETE FROM ride_option WHERE rideId = ?", arguments: [rideId])
+            try db.execute(sql: "DELETE FROM ride_climb WHERE rideId = ?", arguments: [rideId])
+            for id in [rideId, newId] {
+                try db.execute(sql: "UPDATE ride SET routeId = NULL, variantId = NULL, startPlaceId = NULL, endPlaceId = NULL, assignedByHand = 0 WHERE id = ?",
+                               arguments: [id])
+                try db.execute(sql: "INSERT OR REPLACE INTO setting (key, json) VALUES (?, ?)", arguments: [RideExtras.key(rideId: id), extrasJSON])
+            }
+            // an older merge's Undo would bring back rides that are split now
+            try db.execute(sql: "DELETE FROM setting WHERE key = ?", arguments: [undoKey])
+        }
+        for id in [rideId, newId] {
+            try recompute(database, rideId: id, reclass: true)
+            refresh(database, rideId: id, nowMs: nowMs, routes: true)
+        }
+        return newId
+    }
+
     static func canUndoMerge(_ database: AppDatabase) -> Bool {
         guard let json = try? RideQueries(database).setting(key: undoKey), let data = json.data(using: .utf8),
               (try? JSONDecoder().decode(UndoNote.self, from: data)) != nil else { return false }

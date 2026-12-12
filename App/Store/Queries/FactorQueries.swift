@@ -81,7 +81,7 @@ struct FactorQueries {
         try database.writer.read { db in
             try String.fetchAll(db, sql: """
                 SELECT id FROM ride WHERE kind != 'discarded' AND status != 'recording' AND endAt IS NOT NULL
-                  AND (dayType IS NULL OR (windLevel IS NULL AND wet IS NULL AND hasGps = 1))
+                  AND (dayType IS NULL OR (windLevel IS NULL AND (wet IS NULL OR wetOverride IS NOT NULL) AND hasGps = 1))
                 ORDER BY startAt DESC LIMIT ?
                 """, arguments: [limit])
         }
@@ -94,6 +94,15 @@ struct FactorQueries {
                              arguments: [rideId]).map { row in
                 FactorFix(t: row["t"], lat: row["lat"], lon: row["lon"], hAccM: row["hAccM"])
             }
+        }
+    }
+
+    /// N12-10: the rider's Road choice ("wet" / "dry", nil = the weather decides again). `wet` follows at once; the weather refines it.
+    func setWetOverride(rideId: String, _ override: String?) throws {
+        try guardWritable()
+        let wet: String? = override.map { $0 == "wet" ? "light" : "dry" }
+        try database.writer.write { db in
+            try db.execute(sql: "UPDATE ride SET wetOverride = ?, wet = ? WHERE id = ?", arguments: [override, wet, rideId])
         }
     }
 

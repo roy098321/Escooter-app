@@ -28,6 +28,10 @@ struct HomeView: View {
     /// F-31: a made-up running charge timer for the ui-shot
     var previewCharge: ChargeSession?
 
+    /// N12-11: made-up days left for the ui-shot
+    var previewExpiryMs: Int64?
+    @State private var showDaysLeft = false
+
     /// F-17: the disc is 250 pt at normal text size and grows with Dynamic Type (capped at 300 pt)
     @ScaledMetric(relativeTo: .title3) private var discSize: CGFloat = HomeView.discBase
     @State private var chips: [WhereToChip] = []
@@ -109,7 +113,15 @@ struct HomeView: View {
                 .toolbarBackground(.hidden, for: .navigationBar)      // the map runs under the bar (no grey band on iOS 26)
                 .toolbar {
                     // G3: no page title on Home, the app mark + name small (theme v2 mock-up)
-                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    // N12-11: the days left of a direct install sit in the middle
+                    ToolbarItem(placement: .principal) {
+                        if let e = daysLeftExpiry {
+                            DaysLeftPill(expiryMs: e, nowMs: Int64(now.timeIntervalSince1970 * 1000)) { showDaysLeft = true }
+                        } else {
+                            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                        }
+                    }
+                    .noSystemGlass()
                     ToolbarItem(placement: .topBarLeading) { brand }.noSystemGlass()     // iOS 26: our own round button only
                     // G12: the only settings button of the app
                     ToolbarItem(placement: .topBarTrailing) {
@@ -123,6 +135,15 @@ struct HomeView: View {
                     }
                     .noSystemGlass()
                 }
+        }
+        .sheet(isPresented: $showDaysLeft) {
+            if let e = daysLeftExpiry {
+                DaysLeftSheet(expiryMs: e, nowMs: Int64(now.timeIntervalSince1970 * 1000)) {
+                    if previewExpiryMs == nil { EdgeWatch.shared.refreshed() }
+                    Haptics.light()
+                    showDaysLeft = false
+                }
+            }
         }
         .overlay {
             if let entry = whatsNew {
@@ -167,6 +188,8 @@ struct HomeView: View {
             })
         }
     }
+
+    private var daysLeftExpiry: Int64? { preview == nil ? EdgeWatch.shared.expiresAtMs : previewExpiryMs }
 
     private var brand: some View {
         // B97 (batch 10): the C mark only. iOS 26 sizes this toolbar item for a round button, so a name next to it was clipped
@@ -221,7 +244,6 @@ struct HomeView: View {
             if m.showCrashBanner { crashCard }
             if let g = gap, m.state != .riding { gapCard(g) }
             if backupBannerShown { backupCard }
-            if let n = EdgeWatch.shared.expiryNotice { noticeCard(n, symbol: "clock.badge.exclamationmark") }
             if let n = EdgeWatch.shared.storageNotice { noticeCard(n, symbol: "internaldrive") }
             if let cs = previewCharge ?? (preview == nil && m.state != .riding ? ChargeTimer.shared.session : nil) {
                 // F-31: while charging the status pill is the charge line; F-31b: the alert time and Unplugged under it

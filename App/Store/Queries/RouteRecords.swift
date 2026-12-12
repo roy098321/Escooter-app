@@ -77,6 +77,8 @@ struct PathSampleRow: Codable, FetchableRecord, Equatable {
     var lon: Double?
     var hAccM: Double?
     var odometerKm: Double?
+    /// ms from the ride's start
+    var t: Int64?
 }
 
 /// A ride's place in the route tables.

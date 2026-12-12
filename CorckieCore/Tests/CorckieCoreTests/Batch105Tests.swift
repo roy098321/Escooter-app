@@ -10,12 +10,13 @@ final class Batch105Tests: XCTestCase {
         try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
     }
 
-    /// I1: the SideStore expiry notice and its notification are gone for everyone
-    func test_I1_noExpiryNoticeOrNotification() throws {
+    /// I1, changed by N12-11 (owner 12 Dec): the days left are a pill on Home, direct installs only; still no notification
+    func test_I1_noExpiryNotification_daysLeftOnDirectInstallsOnly() throws {
         let edge = try source("App/Adapters/EdgeWatch.swift")
         XCTAssertFalse(edge.contains("AppExpiry.homeNotice("))
-        XCTAssertFalse(edge.contains("schedule(plan)"))
-        XCTAssertTrue(edge.contains("expiryNotice = nil"))
+        XCTAssertFalse(edge.contains("UNNotificationRequest("))
+        XCTAssertTrue(edge.contains("AppExpiry.isDirectInstall(provisionedDevices:"))
+        XCTAssertTrue(try source("App/UI/Home/HomeView.swift").contains("DaysLeftPill("))
     }
 
     /// N5-2: no rider screen shows the thumbs row or the note card

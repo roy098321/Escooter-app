@@ -174,12 +174,11 @@ struct StatsView: View {
     }
 
     @ViewBuilder private func paidOffCard(_ m: StatsModel) -> some View {
-        let saved = m.overall?.shownSavedIls ?? 0
-        if let p = PaidOff.make(savedIls: saved, priceIls: m.scooterPriceIls) {
+        if let p = PaidOff.make(savedIls: m.paidOffSavedIls, priceIls: m.scooterPriceIls) {
             Button { priceText = String(Int(p.priceIls)); askPrice = true } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Scooter paid off").font(.subheadline.weight(.semibold))
+                        Text(m.paidOffName.map { "\($0) paid off" } ?? "Scooter paid off").font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(p.pctText).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accentInk).monospacedDigit()
                     }
@@ -193,7 +192,7 @@ struct StatsView: View {
             .padding(.top, DS.Space.block)
             .accessibilityHint("Change the scooter's price")
             .alert("Scooter price", isPresented: $askPrice) { priceAlert } message: { Text("What the scooter cost, in \u{20AA}. Empty to remove.") }
-        } else if preview == nil, m.overall?.hasFuelPrice == true {
+        } else if preview == nil, m.paidOffScooterId != nil, m.overall?.hasFuelPrice == true {
             Button { priceText = ""; askPrice = true } label: {
                 HStack {
                     Label("Add the scooter's price to see when it pays off", systemImage: "plus.circle").font(.footnote)
@@ -212,7 +211,7 @@ struct StatsView: View {
         TextField("\u{20AA}", text: $priceText).keyboardType(.numberPad)
         Button("Cancel", role: .cancel) {}
         Button("OK") {
-            ScooterPrice.set(AppModel.shared.database, Double(priceText.trimmingCharacters(in: .whitespaces)))
+            ScooterPrice.set(AppModel.shared.database, scooterId: model?.paidOffScooterId, Double(priceText.trimmingCharacters(in: .whitespaces)))
             load()
         }
     }
@@ -396,6 +395,14 @@ struct StatsView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text("saved").font(.subheadline).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                // N12-8: the chosen period's saved ÷ the chosen period's km
+                if let perKm = InfoFormula.periodPerKm(savedIls: Self.shownSaved(m), km: m.totals.km) {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(OverallCalc.perKmText(perKm)).font(.headline).monospacedDigit()
+                        Text("per km").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                }
             }
             .padding(DS.Space.cardPad)
             .glassCard(padding: 0)
@@ -655,7 +662,7 @@ struct CostSettingsView: View {
     }
 }
 
-/// F-01 / ST5 / F-20: the Overall section of Stats, from the scooter's lifetime odometer. Four headline tiles, and one wide highlight tile
+/// F-01 / ST5 / F-20: the Overall section of Stats, from every ride (N12-8: one basis, `OverallCalc.onOneBasis`). Four headline tiles, and one wide highlight tile
 /// ("0.77 ₪ / km saved") in the two free slots next to CO₂; the rest sits behind the ⓘ.
 struct OverallSection: View {
     let stats: OverallStats
@@ -663,7 +670,10 @@ struct OverallSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("Overall") { InfoButton("Overall", info: InfoFormula.overall(stats)) }
+            SectionHeader("Overall") {
+                if let scope = stats.scopeLabel { Text(scope).font(.caption).foregroundStyle(.secondary) }      // N12-8
+                InfoButton("Overall", info: InfoFormula.overall(stats))
+            }
             tiles
             if stats.usesUnverifiedPrice {
                 Label("Check the fuel price", systemImage: "exclamationmark.triangle")
@@ -716,8 +726,8 @@ struct SavedPerKmTile: View {
                 Spacer(minLength: 0)
                 InfoButton("Saved per km", info: InfoFormula.perKm(stats))
             }
-            // hotfix .14 (owner 27 Nov): the last 30 days, so it follows today's prices
-            Text("every km by scooter instead of car \u{00B7} \(stats.perKmValue?.label ?? "lifetime")").font(.caption).foregroundStyle(.secondary)
+            // N12-8: lifetime here; the chosen period's own number is in the Money card above
+            Text("every km by scooter instead of car \u{00B7} lifetime").font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .glassCard(radius: DS.Radius.tile, tint: Theme.accent, padding: 12)

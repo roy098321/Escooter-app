@@ -1,7 +1,7 @@
 @testable import CorckieCore
 import XCTest
 
-/// Hotfix .14 (owner 26-27 Nov): one savings rule (B114), saved per km over the last 30 days, cargo options. Synthetic numbers only.
+/// Hotfix .14 (owner 26-27 Nov): one savings rule (B114), cargo options (saved per km: Batch112Tests). Synthetic numbers only.
 final class Hotfix14Tests: XCTestCase {
     private let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
@@ -50,33 +50,6 @@ final class Hotfix14Tests: XCTestCase {
         XCTAssertEqual(SavingsRule.net(ride(0, km: 9, kind: "shortHop"), prices: p), 0)
         XCTAssertEqual(SavingsRule.net(ride(0, km: 10, used: 0), prices: p) ?? 0, 10 * 0.07 * 7, accuracy: 1e-9)
         XCTAssertNil(SavingsRule.net(ride(0, km: 10), prices: StatsPrices(packWh: 1260)), "no fuel price: nothing to say")
-    }
-
-    func test_perKm_followsTheLast30Days() throws {
-        // 200 km long ago at 6 ILS/L, then 100 km in the last 30 days at 8 ILS/L
-        let old = (0..<20).map { ride($0, km: 10, used: 0) }
-        let recent = (100..<110).map { ride($0, km: 10, used: 0) }
-        let p = prices([PricePoint(validFrom: "2026-01-01", value: 6.0), PricePoint(validFrom: "2026-12-20", value: 8.0)])
-        let now = t0 + 112 * day
-        let all = old + recent
-        let windowRides = SavingsRule.window(all, nowMs: now)
-        XCTAssertEqual(windowRides.count, 10)
-        let life = SavingsRule.total(all, prices: p)
-        let v = try XCTUnwrap(SavedPerKmValue.make(window: SavingsRule.total(windowRides, prices: p), lifetimeSavedIls: life.savedIls, lifetimeKm: life.km))
-        XCTAssertTrue(v.isWindow)
-        XCTAssertEqual(v.label, "last 30 days")
-        let lifetimePerKm = life.savedIls / life.km
-        XCTAssertGreaterThan(v.perKm, lifetimePerKm, "today's higher price shows at once, not diluted by old km")
-    }
-
-    func test_perKm_fewKmInTheWindow_showsTheLifetime() throws {
-        let rides = (0..<20).map { ride($0, km: 10, used: 0) } + [ride(100, km: 5, used: 0)]
-        let p = prices()
-        let w = SavingsRule.total(SavingsRule.window(rides, nowMs: t0 + 101 * day), prices: p)
-        let life = SavingsRule.total(rides, prices: p)
-        let v = try XCTUnwrap(SavedPerKmValue.make(window: w, lifetimeSavedIls: life.savedIls, lifetimeKm: life.km))
-        XCTAssertFalse(v.isWindow)
-        XCTAssertEqual(v.label, "lifetime")
     }
 
     func test_cargoIsUnloaded5kgOrCustom() throws {

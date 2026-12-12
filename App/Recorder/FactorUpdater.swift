@@ -92,6 +92,29 @@ enum FactorUpdater {
         return !weather.isMissing
     }
 
+    /// N12-10: the ride's Road row (nil = no such ride)
+    static func road(_ database: AppDatabase, rideId: String) -> RoadState? {
+        (try? FactorQueries(database).input(rideId: rideId)).flatMap { $0 }.map { RoadState(override: $0.wetOverride, weather: $0.wet) }
+    }
+
+    /// N12-10: the rider says the road was wet / dry. Going back to what the weather says clears the choice. Only this ride's columns;
+    /// the caller reruns the factors (`update`) in the background.
+    @discardableResult
+    static func setRoad(_ database: AppDatabase, rideId: String, wet: Bool) throws -> RoadState? {
+        let q = FactorQueries(database)
+        guard let r = try q.input(rideId: rideId) else { return nil }
+        if r.wetOverride != nil {
+            try q.setWetOverride(rideId: rideId, nil)
+            _ = try fill(database, rideId: rideId)
+        }
+        let own = try q.input(rideId: rideId)?.wet
+        if EnergyHint.isWet(override: nil, weather: own) != wet {
+            try q.setWetOverride(rideId: rideId, wet ? "wet" : "dry")
+            _ = try fill(database, rideId: rideId)
+        }
+        return road(database, rideId: rideId)
+    }
+
     static func ride(from r: FactorInputRow) -> FactorRide {
         FactorRide(id: r.id, routeId: r.routeId, startAt: r.startAt, distanceM: r.distanceM ?? 0, totalS: r.totalS, usedPct: r.usedPct,
                    gapScooterS: r.gapScooterS ?? 0, headwindKmh: r.headwindKmh, wet: r.wet, rushHour: r.rushHour ?? false, dayType: r.dayType,

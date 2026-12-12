@@ -89,6 +89,26 @@ final class OverallStoreTests: XCTestCase {
         XCTAssertGreaterThan(later.netSavedIls, after.netSavedIls)
     }
 
+    /// N12-8: two scooters. All of them together, or one alone; the pre-app estimate belongs to the rider's first scooter.
+    func test_N12_8_oneBasis_perScooter() throws {
+        let db = try open()
+        PriceHistoryQueries(db).ensureDefaults()
+        let rides = RideQueries(db)
+        try db.writer.write { for id in ["s1", "s2"] { try $0.execute(sql: "INSERT INTO scooter (id, name) VALUES (?, ?)", arguments: [id, id]) } }
+        try addRide(rides, "a", at: oct5, km: 19, odoStart: 692.1, used: 48)
+        try addRide(rides, "b", at: oct5 + day, km: 11, odoStart: 4_000, used: 22)
+        try db.writer.write {
+            try $0.execute(sql: "UPDATE ride SET scooterId = 's1' WHERE id = 'a'")
+            try $0.execute(sql: "UPDATE ride SET scooterId = 's2' WHERE id = 'b'")
+        }
+        func overall(_ id: String?) -> OverallStats { OverallLoader.load(db, nowMs: oct5 + 8 * day, utcOffsetMin: 180, scooterId: id) }
+        XCTAssertEqual(overall(nil).totalKm, 692.1 + 30, accuracy: 1e-6)
+        XCTAssertEqual(overall("s1").totalKm, 692.1 + 19, accuracy: 1e-6)
+        XCTAssertEqual(overall("s2").totalKm, 11, accuracy: 1e-6, "its own odometer is not km the rider rode")
+        XCTAssertEqual(overall("s1").netSavedIls + overall("s2").netSavedIls, overall(nil).netSavedIls, accuracy: 1e-6)
+        XCTAssertTrue(overall("s2").hasFuelPrice)
+    }
+
     func test_statsPeriodTotals_followThePriceHistory_perRideDay() throws {
         let db = try open()
         PriceHistoryQueries(db).ensureDefaults()

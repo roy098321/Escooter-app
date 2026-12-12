@@ -18,6 +18,11 @@ public enum TripRules {
     public static let nextLegWithinM = 300.0
     /// "Your rides end a bit outside …": this many rides ended outside the circle but within 2× its radius
     public static let widenAfterRides = 2
+    /// N12-9 (B117): a stop longer than this between two legs ends the trip
+    public static let maxLegStopS = 45.0 * 60
+    /// N12-9 (B117): the battery went up by at least this many points between the legs: it was charged, a new trip. (Not 1 point:
+    /// a pack recovers a little on its own after hard riding.)
+    public static let chargedPoints = 5.0
 
     // MARK: Estimates (flaws 3 and 5)
 
@@ -69,8 +74,14 @@ public enum TripRules {
         public var endLon: Double?
         /// "2026-10-24" on the rider's clock: the trip closes at the end of the day
         public var dayKey: String
+        /// N12-9: when the last leg ended (epoch ms) and its battery % then; nil = unknown (a trip opened by an older version)
+        public var endAtMs: Int64?
+        public var endPct: Double?
 
-        public init(placeId: String, placeName: String, legIds: [String], endLat: Double?, endLon: Double?, dayKey: String) {
+        public init(placeId: String, placeName: String, legIds: [String], endLat: Double?, endLon: Double?, dayKey: String,
+                    endAtMs: Int64? = nil, endPct: Double? = nil) {
+            self.endAtMs = endAtMs
+            self.endPct = endPct
             self.placeId = placeId
             self.placeName = placeName
             self.legIds = legIds
@@ -103,9 +114,19 @@ public enum TripRules {
         public var dayKey: String
         /// B103: the ride was too short to keep (kind `discarded`): it never opens, joins or closes a trip
         public var discarded: Bool
+        /// N12-9: the leg's start / end (epoch ms) and the battery % there; nil = unknown
+        public var startAtMs: Int64?
+        public var endAtMs: Int64?
+        public var startPct: Double?
+        public var endPct: Double?
 
         public init(rideId: String, destinationPlaceId: String?, destinationName: String?, endPlaceId: String?,
-                    startLat: Double?, startLon: Double?, endLat: Double?, endLon: Double?, dayKey: String, discarded: Bool = false) {
+                    startLat: Double?, startLon: Double?, endLat: Double?, endLon: Double?, dayKey: String, discarded: Bool = false,
+                    startAtMs: Int64? = nil, endAtMs: Int64? = nil, startPct: Double? = nil, endPct: Double? = nil) {
+            self.startAtMs = startAtMs
+            self.endAtMs = endAtMs
+            self.startPct = startPct
+            self.endPct = endPct
             self.discarded = discarded
             self.rideId = rideId
             self.destinationPlaceId = destinationPlaceId
@@ -126,6 +147,13 @@ public enum TripRules {
         public var open: OpenTrip?
     }
 
+    /// N12-9 (B117): the stop between the open trip's last leg and this one ends the trip: longer than 45 min, or charged meanwhile
+    public static func stopEndsTrip(_ trip: OpenTrip, next leg: Leg) -> Bool {
+        if let end = trip.endAtMs, let start = leg.startAtMs, Double(start - end) / 1000 > maxLegStopS { return true }
+        if let before = trip.endPct, let after = leg.startPct, after - before >= chargedPoints { return true }
+        return false
+    }
+
     /// After a ride closes: merge the open trip's legs when this one arrived at a saved place, keep the trip open when it did not,
     /// open one when a ride with a destination ended short of it.
     public static func afterRide(_ leg: Leg, open: OpenTrip?) -> Decision {
@@ -135,6 +163,7 @@ public enum TripRules {
         if let t = trip, t.dayKey != leg.dayKey { trip = nil }                         // flaw 2C: end of day
         if let t = trip, let a = t.endLat, let b = t.endLon, let c = leg.startLat, let d = leg.startLon,
            Geo.distanceM(GeoPoint(lat: a, lon: b), GeoPoint(lat: c, lon: d)) > nextLegWithinM { trip = nil }   // started somewhere else: another trip
+        if let t = trip, stopEndsTrip(t, next: leg) { trip = nil }                     // B117: a long stop or a charge between them
         if var t = trip {
             if leg.endPlaceId != nil {
                 return Decision(merge: t.legIds + [leg.rideId], open: nil)             // arrived (at the place or another one, flaw 4)
@@ -142,12 +171,15 @@ public enum TripRules {
             t.legIds.append(leg.rideId)
             t.endLat = leg.endLat
             t.endLon = leg.endLon
+            t.endAtMs = leg.endAtMs
+            t.endPct = leg.endPct
             return Decision(merge: nil, open: t)
         }
         // flaw 5: no destination = never merge; flaw 4: ended at another saved place = a normal ride there
         guard let dest = leg.destinationPlaceId, leg.endPlaceId == nil else { return Decision(merge: nil, open: nil) }
         return Decision(merge: nil, open: OpenTrip(placeId: dest, placeName: leg.destinationName ?? "your destination", legIds: [leg.rideId],
-                                                   endLat: leg.endLat, endLon: leg.endLon, dayKey: leg.dayKey))
+                                                   endLat: leg.endLat, endLon: leg.endLon, dayKey: leg.dayKey,
+                                                   endAtMs: leg.endAtMs, endPct: leg.endPct))
     }
 
     /// Flaw 2A: picking another destination, or "No destination", closes the open trip; picking the same place keeps it.
@@ -172,6 +204,12 @@ public enum TripRules {
         let min = Int((stopS / 60).rounded())
         guard min >= 1 else { return nil }
         return "Includes a \(min) min stop, trim it?"
+    }
+
+    /// N12-9: "Stopped 6 h 8 min. Split here?" for the longest stop between merged legs when it would not be joined today; nil = no offer
+    public static func splitLine(stopS: Double) -> String? {
+        guard stopS > maxLegStopS else { return nil }
+        return "Stopped \(RideSummaryBuilder.duration(stopS)). Split into two rides?"
     }
 
     /// Flaw 6: rides keep ending just outside the place: 2 rides ended outside its circle but within 2× its radius.

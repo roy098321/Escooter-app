@@ -2,6 +2,13 @@
 
 One section per release name (VB.DDMMYY.HH: version, batch, due date, hotfix). Plain words, one line per change.
 
+## 112.131226.00 — batch 12, first install: days left, wet road, money that adds up, shorter trips
+
+- N12-8 (B115): every lifetime number comes from the same rides (`OverallCalc.onOneBasis`, all scooters or the filtered one, plus the pre-app estimate of the rider's first scooter); saved per km follows the chosen period in the Money card, the 30-day window is gone; "paid off" counts one scooter's own savings against its price. The odometer stays on the Scooter tab.
+- N12-9 (B116, B117): a ride arrives at a place when any good fix of its last minute was inside the circle, or when it ended within 3x the circle (50 to 150 m); this is for the records only, the spoken "ride over" keeps the circle. Legs are not joined over a stop of more than 45 min or a charge. A joined ride with such a stop offers "Split into two rides" on its page.
+- N12-10: "Road: Dry / Wet" on every ride (`ride.wetOverride`), one press, saved at once; the factors are worked out again and the tyre hint leaves wet rides out.
+- N12-11: days left before a directly installed app stops opening, in the middle of Home's top bar; a tap gives the date and "I refreshed it". Never on TestFlight or the App Store.
+
 ## 111.291126.14 — hotfix 14: smooth lines, savings, cargo, and Batch 12 (owner 27 Nov: "make it a hotfix and do it now")
 
 - H14-1: ride lines have round ends (`GradientPath.pieceStyle`), so a colour change on a bend leaves no notch.

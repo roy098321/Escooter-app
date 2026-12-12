@@ -37,17 +37,22 @@ struct StatsModel {
     var energyPoints: [RideEnergyPoint] = []
     var savedByMonth: [SavedByMonth] = []
     var scooterPriceIls: Double?
+    /// N12-8: "Scooter paid off" is about ONE scooter (the filtered one, else the active one): its id, its name (2+ scooters) and what
+    /// riding it saved
+    var paidOffScooterId: String?
+    var paidOffName: String?
+    var paidOffSavedIls = 0.0
 }
 
 /// Hotfix .14 (N12-6): what the scooter cost (optional, per scooter); the Money tab's "Scooter paid off" shows once it is set
 enum ScooterPrice {
     static func key(_ scooterId: String) -> String { "scooter.priceIls.\(scooterId)" }
-    static func get(_ db: AppDatabase?) -> Double? {
-        guard let db, let id = GarageService.tagId(db) else { return nil }
+    static func get(_ db: AppDatabase?, scooterId: String?) -> Double? {
+        guard let db, let id = scooterId else { return nil }
         return SettingsValue.number(db, key(id))
     }
-    static func set(_ db: AppDatabase?, _ ils: Double?) {
-        guard let db, let id = GarageService.tagId(db) else { return }
+    static func set(_ db: AppDatabase?, scooterId: String?, _ ils: Double?) {
+        guard let db, let id = scooterId else { return }
         if let ils, ils > 0 { SettingsValue.set(db, key(id), String(Int(ils.rounded()))) } else { SettingsValue.clear(db, key(id)) }
     }
 }
@@ -92,18 +97,25 @@ enum StatsLoader {
                           lastWeek: week.last, thisWeek: week.now, pastWeeks: week.past)
         if back == 0 {
             let from = InsightWeek.start(ms: nowMs, utcOffsetMin: utcOffsetMin) - 12 * 7 * OutsideTime.dayMs
-            let rows = (try? q.rides(from: from, to: nowMs)) ?? []
+            let rows = (try? q.rides(from: from, to: nowMs, scooterId: scooterId)) ?? []
             model.weekBars = WeekBars.make(statsRides: rows, prices: prices, nowMs: nowMs, utcOffsetMin: utcOffsetMin)   // P6-5: km, rides, time and u{20AA} saved per week
         }
-        model.overall = OverallLoader.load(db, nowMs: nowMs, utcOffsetMin: utcOffsetMin)
+        model.overall = OverallLoader.load(db, nowMs: nowMs, utcOffsetMin: utcOffsetMin, scooterId: scooterId)
         // hotfix .14 (N12-6): the three tabs
         model.rideStats = PeriodRideStats.make(StatsCalc.rides(rides, in: p))
         model.energy = PeriodEnergy.make(totals, packWh: prices.packWh)
         let everyRide = (try? q.rides(from: 0, to: nowMs + OutsideTime.dayMs, scooterId: scooterId)) ?? []
         model.energyPoints = RideEnergyPoint.last(everyRide, packWh: prices.packWh)
-        model.savedByMonth = SavedByMonth.make((try? q.rides(from: 0, to: nowMs + OutsideTime.dayMs)) ?? [], prices: prices,
-                                               startIls: model.overall?.preAppNetIls ?? 0)
-        model.scooterPriceIls = ScooterPrice.get(db)
+        model.savedByMonth = SavedByMonth.make(everyRide, prices: prices, startIls: model.overall?.preAppNetIls ?? 0)
+        // N12-8: what was saved riding THAT scooter against its price
+        if let paid = scooterId ?? GarageService.tagId(db) {
+            let garage = GarageService.registry(db)
+            model.paidOffScooterId = paid
+            model.paidOffName = garage.scooters.count >= 2 ? garage.scooter(paid)?.displayName : nil
+            model.scooterPriceIls = ScooterPrice.get(db, scooterId: paid)
+            model.paidOffSavedIls = (scooterId == paid ? model.overall : OverallLoader.load(db, nowMs: nowMs, utcOffsetMin: utcOffsetMin, scooterId: paid))?
+                .shownSavedIls ?? 0
+        }
         InsightBoardLoader.retireOldOnce(db)
         model.insights = InsightBoardLoader.board(db, nowMs: nowMs)
         model.utcOffsetMin = utcOffsetMin

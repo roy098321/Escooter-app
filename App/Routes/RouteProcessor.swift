@@ -120,7 +120,8 @@ enum RouteProcessor {
 
     static func routedRide(_ ride: RideRecord, _ store: RouteQueries) throws -> RoutedRide {
         let samples = try store.pathSamples(rideId: ride.id).map {
-            RoutePathSample(lat: $0.lat, lon: $0.lon, hAccM: $0.hAccM, odometerKm: $0.odometerKm)
+            RoutePathSample(lat: $0.lat, lon: $0.lon, hAccM: $0.hAccM, odometerKm: $0.odometerKm,
+                            t: $0.t.map { Double($0) / 1000 })
         }
         return RoutedRide(id: ride.id, startAt: ride.startAt, distanceM: ride.distanceM ?? 0, shape: TripBuilder.shape(samples))
     }

@@ -24,6 +24,11 @@ struct RideDetailView: View {
     @State private var model: RideSummaryModel?
     /// F-39: the scooter-off stop between merged legs (nil = none)
     @State private var stopTrim: StopTrimState?
+    /// N12-10: the Road row (Dry / Wet); nil = not loaded
+    @State private var road: RoadState?
+    /// N12-9: the long stop between merged legs this ride can be split at (nil = none)
+    @State private var splitAt: (stopId: String, stopS: Double)?
+    @State private var confirmSplit = false
     @State private var offer: RouteOfferModel?
     @State private var missing = false
     @State private var prompt: SmartPromptCard?
@@ -407,6 +412,8 @@ struct RideDetailView: View {
         VStack(alignment: .leading, spacing: 16) {
             if onDone != nil, !sameRideAnswered, let info = mergeInfo { sameRideCard(info) }
             keyTiles(m)
+            // N12-10: never while a ride is on (P-4)
+            if let r = road, !RecorderService.shared.rideShown { RoadRow(state: r, onToggle: toggleRoad) }
             if preview == nil, PermissionsCheck.shared.motionDenied {      // D2 5c
                 HStack(spacing: 6) {
                     Text("Climbs use GPS height only. Allow Motion for better climbs.")
@@ -427,7 +434,7 @@ struct RideDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let s = stopTrim { stopTrimRow(s) }
+            if let s = splitAt, let line = TripRules.splitLine(stopS: s.stopS) { splitRow(line) } else if let s = stopTrim { stopTrimRow(s) }
             if previewPrompt == nil, prompt == nil, let o = previewOffer ?? offer { offerCard(o) }
             if let p = previewPrompt ?? prompt { promptCard(p) }
             moreSection(m)
@@ -450,6 +457,49 @@ struct RideDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// N12-10: saved at once; the factors follow in the background
+    private func toggleRoad() {
+        guard let now = road else { return }
+        guard preview == nil else { road = RoadState(override: now.isWet ? "dry" : "wet", weather: nil); return }
+        guard let id = activeId, let db = AppModel.shared.database, !db.isReadOnly else { return }
+        let wet = !now.isWet
+        do {
+            road = try FactorUpdater.setRoad(db, rideId: id, wet: wet)
+            Haptics.light()
+        } catch {
+            errorText = error.localizedDescription
+            return
+        }
+        DispatchQueue.global(qos: .utility).async {
+            if wet { EnergyHintService.roadWet(rideId: id, db) }
+            do { _ = try FactorUpdater.update(db, rideId: id) } catch { Log.error(source: "factors", "Road changed, factors not updated: \(error)") }
+        }
+    }
+
+    /// N12-9: a merged ride with a stop too long to be one trip: one line, asks before it splits
+    private func splitRow(_ line: String) -> some View {
+        Button(line) { confirmSplit = true }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.accentInk)
+            .frame(maxWidth: .infinity, minHeight: DS.hit, alignment: .leading)
+            .confirmationDialog("Split at this stop?", isPresented: $confirmSplit, titleVisibility: .visible) {
+                Button("Split into two rides") { split() }
+                Button("Cancel", role: .cancel) {}
+            }
+    }
+
+    private func split() {
+        guard preview == nil, let id = activeId, let s = splitAt, let db = AppModel.shared.database else { return }
+        do {
+            try RideToolsService.split(db, rideId: id, stopId: s.stopId)
+            Haptics.light()
+            toast = "Split. The second part is its own ride in the list."
+            load()
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     private func setStopTrim(_ on: Bool) {
@@ -759,7 +809,7 @@ struct RideDetailView: View {
     // MARK: Data
 
     private func load() {
-        guard preview == nil else { return }
+        guard preview == nil else { road = RoadState(override: nil, weather: nil); return }
         guard let id = activeId, let db = AppModel.shared.displayDatabase,
               let loaded = RideDetailLoader.load(id: id, db: db) else {
             missing = true
@@ -779,6 +829,8 @@ struct RideDetailView: View {
         placeNames = Self.names(db, rideId: id)
         refreshTools(id, db)
         stopTrim = RideToolsService.stopTrimState(db, rideId: id)        // F-39
+        road = db.isReadOnly ? nil : FactorUpdater.road(db, rideId: id)      // N12-10
+        splitAt = db.isReadOnly ? nil : RideToolsService.splitCandidate(db, rideId: id)      // N12-9
         offer = RouteService.offer(rideId: id, database: db)
         refreshSmart(id, db)
         refreshInsights(id, db)
