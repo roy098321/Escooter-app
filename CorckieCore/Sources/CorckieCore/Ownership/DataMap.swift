@@ -72,7 +72,7 @@ public enum DataMap {
     /// `setting` rows are keyed: these keys belong to the scooter (pack size, charger, recalibration, its app-only name, what the app learned about it).
     public static let scooterSettingKeys: [String] = [
         "battery.packAh", "battery.chargerA", "battery.recalibrateFromMs", "scooter.customName",
-        "scooter.voltageClass", "scooter.learnedAh", "scooter.modelTag",
+        "scooter.voltageClass", "scooter.learnedAh", "scooter.modelTag", "scooter.totalKm",
         "charge.measure.entries", "charge.measuredRate"
     ]
 
@@ -105,7 +105,7 @@ public enum DataMap {
 public enum KnownScooters {
     /// The model for a known advertised name ("G2" -> "RND G100", "G500" -> "RND G500", N11-5), else a generic name.
     public static func modelName(advertisedName: String?, makerTagged: Bool) -> String {
-        if let name = advertisedName, let model = ScooterGatt.knownNames[name] { return model }
+        if let name = advertisedName, let model = ScooterProfile.named(name)?.model(name: name) { return model }
         return makerTagged ? "Scooter (RND type)" : "Scooter"
     }
 

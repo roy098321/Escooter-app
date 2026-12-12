@@ -71,7 +71,7 @@ public struct RideTotals: Sendable {
                 temperaturePeakC = max(temperaturePeakC ?? c, c)
             }
             if let p = f.powerW {
-                if let last = lastEnergyT, f.t - last > 0, f.t - last <= 2 {
+                if let last = lastEnergyT, f.t - last > 0, f.t - last <= f.layout.freshS {   // 2 s; N12-12: 5 s on the slow beta scooters
                     energyWhRaw += p * (f.t - last) / 3600
                 }
                 lastEnergyT = f.t

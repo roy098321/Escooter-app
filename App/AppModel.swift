@@ -36,6 +36,8 @@ final class AppModel {
     @ObservationIgnored private var fingerprintSaved = false
     /// N11-2: the scooter whose fingerprint was saved (another Garage scooter connecting saves its own)
     @ObservationIgnored private var fingerprintSavedFor: String?
+    /// N12-12: the last whole-km total kept, and whose it is
+    @ObservationIgnored private var lastTotalKm: (id: String?, km: Int)?
 
     private init() {}
 
@@ -204,6 +206,15 @@ final class AppModel {
         Task { await recorder.setPackAh(ah) }
     }
 
+    /// N12-12: a scooter that sends its total only in whole km (Teverun): kept for the service book, once per km
+    private func noteTotalKm() {
+        guard let km = live.frame?.totalKm, let db = database else { return }
+        let id = scooter.knownPeripheralID
+        guard id != nil, lastTotalKm?.id != id || lastTotalKm?.km != km, GarageService.registry(db).activeId == id else { return }
+        SettingsValue.set(db, "scooter.totalKm", String(km))
+        lastTotalKm = (id, km)
+    }
+
     private func saveBatteryDetector() {
         let d = live.batteryFilter.detector
         UserDefaults.standard.set(d.json, forKey: batteryDetectorKey)
@@ -226,8 +237,11 @@ final class AppModel {
             results.set("b2", ok ? .pass : .fail, note)
         }
         let info = scooter.deviceInfo
+        noteTotalKm()
+        // N12-12: a beta scooter whose radio gives no firmware text is still added to the Garage, once its data is read
+        let noFingerprint = live.frame?.layout.beta == true && live.packets >= 60
         // B03: keep the fingerprint in the `scooter` table, so exports after a relaunch have it
-        if !fingerprintSaved || fingerprintSavedFor != scooter.knownPeripheralID, scooter.connected, scooter.hasKnownScooter, let fw = info.firmware, let sw = info.software, let db = database {
+        if !fingerprintSaved || fingerprintSavedFor != scooter.knownPeripheralID, scooter.connected, scooter.hasKnownScooter, (info.firmware != nil && info.software != nil) || noFingerprint, let db = database {
             do {
                 // A-13: the card name is the model name ("RND G100"), not the Bluetooth name "G2"
                 // N11-5: no model known yet -> keep the name already saved instead of assuming the G2's model
@@ -235,7 +249,7 @@ final class AppModel {
                 let model = scooter.foundModel ?? saved ?? KnownScooters.modelName(advertisedName: nil, makerTagged: false)
                 let id = scooter.knownPeripheralID ?? "scooter"
                 try ScooterRecord.save(id: id, name: NewRider.cardName(foundModel: model),
-                                       chip: info.model, firmware: fw, software: sw, in: db)
+                                       chip: info.model, firmware: info.firmware, software: info.software, in: db)
                 fingerprintSaved = true
                 fingerprintSavedFor = scooter.knownPeripheralID
                 // N11-2 Garage: an unknown scooter is added (named after its model) and the connected one becomes the active one

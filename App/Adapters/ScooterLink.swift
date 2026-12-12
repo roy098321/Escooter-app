@@ -21,6 +21,8 @@ final class ScooterLink: NSObject {
     /// N11-2 Garage: every scooter in use (not sold / lost / removed); the one that switches on is the one connected
     private static let garageIDsKey = "corckie.garagePeripheralIDs"
     private static let eventsKey = "corckie.bleEvents"
+    /// N12-12: which kind of scooter each paired one is (peripheral id -> `ScooterProfile.id`)
+    private static let profilesKey = "corckie.scooterProfiles"
 
     // Listeners (packet log, checks, simulator safety). Called on the main queue.
     @ObservationIgnored var packetHandlers: [([UInt8], Date, Bool) -> Void] = []
@@ -56,10 +58,10 @@ final class ScooterLink: NSObject {
     private(set) var pairingPending = false
     /// D2 1a / 7f: "RND G100" (from the Bluetooth tag) for the scooter found, saved or not
     private(set) var foundModel: String?
-    @ObservationIgnored private var candidates: [UUID: (peripheral: CBPeripheral, rssi: Int)] = [:]
+    @ObservationIgnored private var candidates: [UUID: (peripheral: CBPeripheral, rssi: Int, name: String?, tagged: Bool)] = [:]
+    /// N12-12: how to listen to the connected scooter; nil until its name or its services tell
+    @ObservationIgnored private var profile: ScooterProfile?
     @ObservationIgnored private var pickScheduled = false
-    @ObservationIgnored private var candidateName: String?
-    @ObservationIgnored private var candidateMakerTagged = false
     /// N11-2: the other Garage scooters, waiting (pending connect) while none is connected
     @ObservationIgnored private var standby: [UUID: CBPeripheral] = [:]
     /// N11-2: "Add another scooter" is looking for a scooter that is not in the Garage yet
@@ -246,7 +248,9 @@ final class ScooterLink: NSObject {
         peripheral = best.peripheral
         best.peripheral.delegate = self
         pairingPending = true
-        foundModel = KnownScooters.modelName(advertisedName: candidateName, makerTagged: candidateMakerTagged)
+        // N12-12: the name of the scooter picked (it was the last one heard, which could be another brand standing next to it)
+        foundModel = KnownScooters.modelName(advertisedName: best.name, makerTagged: best.tagged)
+        if let kind = ScooterProfile.named(best.name) { remember(kind, for: best.peripheral.identifier) }
         state = "Found the scooter \u{00B7} connecting\u{2026}"
         central?.connect(best.peripheral)
     }
@@ -281,14 +285,38 @@ final class ScooterLink: NSObject {
         connected = true
         deviceInfo = DeviceInfo()   // N11-2: re-read per connection (it may be another scooter of the Garage)
         // N11-5: a reconnect without a fresh scan still knows the model from the peripheral's name (G500 is not named "RND G100")
-        if foundModel == nil, let name = p.name, ScooterGatt.knownNames[name] != nil {
+        if foundModel == nil, let name = p.name, ScooterProfile.named(name) != nil {
             foundModel = KnownScooters.modelName(advertisedName: name, makerTagged: false)
         }
+        // N12-12: the kind of scooter: its name, else what it was when it was paired, else its services (below)
+        profile = ScooterProfile.named(p.name) ?? rememberedProfile(p.identifier)
         frame = nil              // B73 (batch 3): no reading from an earlier connection is shown as now
         assembler.reset()
         numbersUnsupported = false
         state = "Connected · waiting for data"
-        p.discoverServices([CBUUID(string: ScooterGatt.dataService), CBUUID(string: ScooterGatt.deviceInformation)])
+        let services = (profile.map { [$0] } ?? ScooterProfile.all).map(\.dataService) + [ScooterGatt.deviceInformation]
+        p.discoverServices(services.map { CBUUID(string: $0) })
+    }
+
+    // MARK: N12-12 the kind of scooter
+
+    private func rememberedProfile(_ id: UUID) -> ScooterProfile? {
+        let map = defaults.dictionary(forKey: Self.profilesKey) as? [String: String]
+        return ScooterProfile.with(id: map?[id.uuidString])
+    }
+
+    private func remember(_ kind: ScooterProfile, for id: UUID) {
+        var map = defaults.dictionary(forKey: Self.profilesKey) as? [String: String] ?? [:]
+        guard map[id.uuidString] != kind.id else { return }
+        map[id.uuidString] = kind.id
+        defaults.set(map, forKey: Self.profilesKey)
+    }
+
+    /// The name fits but the scooter doesn't offer that brand's data: say so, show no numbers
+    private func dataNotOffered() {
+        numbersUnsupported = true
+        state = "Connected \u{00B7} numbers not supported yet"
+        log("The scooter's data service was not found")
     }
 }
 
@@ -359,9 +387,7 @@ extension ScooterLink: CBCentralManagerDelegate {
         if adding, found.identifier == savedID || garageIDs.contains(found.identifier) { return }
         guard savedID == nil || adding else { return }
         // D2 1b: nothing is saved here. Listen for two seconds, then connect to the closest; Connect saves it.
-        candidates[found.identifier] = (found, RSSI.intValue == 127 ? -127 : RSSI.intValue)
-        candidateName = name
-        candidateMakerTagged = !maker.isEmpty
+        candidates[found.identifier] = (found, RSSI.intValue == 127 ? -127 : RSSI.intValue, name, !maker.isEmpty)
         guard setupOpen || adding else {   // B102: remembered; connected when setup opens
             state = "Found a scooter \u{00B7} open setup to connect it"
             return
@@ -443,14 +469,19 @@ extension ScooterLink: CBCentralManagerDelegate {
 
 extension ScooterLink: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        let offered = (p.services ?? []).map(\.uuid.uuidString)
+        if profile == nil { profile = ScooterProfile.offering(services: offered) }      // N12-12: no name: told by its services
+        if let kind = profile, kind.beta, error == nil, !offered.contains(where: { ScooterGatt.normalized($0) == kind.dataService }) {
+            dataNotOffered()
+        }
         for service in p.services ?? [] {
             let id = service.uuid.uuidString
             if ScooterGatt.isDenied(id) {
                 if !deniedSeen.contains(id) { deniedSeen.append(id) }
                 continue
             }
-            if ScooterGatt.normalized(id) == ScooterGatt.dataService {
-                p.discoverCharacteristics([CBUUID(string: ScooterGatt.statusStream)], for: service)
+            if let kind = profile, ScooterGatt.normalized(id) == kind.dataService {
+                p.discoverCharacteristics(kind.notify.map { CBUUID(string: $0) }, for: service)
             } else if ScooterGatt.normalized(id) == ScooterGatt.deviceInformation {
                 p.discoverCharacteristics(nil, for: service)
             }
@@ -462,7 +493,7 @@ extension ScooterLink: CBPeripheralDelegate {
             let id = characteristic.uuid.uuidString
             if ScooterGatt.isDenied(id) {
                 if !deniedSeen.contains(id) { deniedSeen.append(id) }
-            } else if ScooterGatt.maySubscribe(id) {
+            } else if let kind = profile, ScooterGatt.maySubscribe(id, on: kind) {
                 p.setNotifyValue(true, for: characteristic)
                 state = "Connected · receiving data"
             } else if ScooterGatt.mayRead(characteristic: id, inService: service.uuid.uuidString),
@@ -481,7 +512,7 @@ extension ScooterLink: CBPeripheralDelegate {
             deviceInfo.set(characteristic: characteristic.uuid.uuidString, value: text)
             return
         }
-        guard ScooterGatt.maySubscribe(characteristic.uuid.uuidString) else { return }
+        guard let kind = profile, ScooterGatt.maySubscribe(characteristic.uuid.uuidString, on: kind) else { return }
         let bytes = [UInt8](data)
         let now = Date()
         let background = inBackground

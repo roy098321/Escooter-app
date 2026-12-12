@@ -46,6 +46,17 @@ final class Hotfix07StoreTests: XCTestCase {
         XCTAssertEqual(try MaintenanceQueries(db).odometerKm(), 321.0)
     }
 
+    /// N12-12: a scooter that sends its total in whole km only: that total, not the sum of its rides in the app
+    func test_N12_12_wholeKmTotal_isTheScootersKm() throws {
+        let db = try makeDB()
+        try db.writer.write { d in
+            try d.execute(sql: "INSERT INTO scooter (id, name, firstSeenAt) VALUES ('new', 'Synthetic B', 6)")
+            try d.execute(sql: "INSERT INTO ride (id, scooterId, startAt, endAt, kind, distanceM) VALUES ('r1', 'new', 2000, 2500, 'ride', 14400)")
+            try d.execute(sql: "INSERT INTO setting (key, json) VALUES ('scooter.totalKm', '845')")
+        }
+        XCTAssertEqual(try MaintenanceQueries(db).odometerKm(), 845)
+    }
+
     /// Hotfix .14 (N12-4): a scooter with no odometer counts its km from its own finished rides
     func test_N12_4_noOdometer_countsItsOwnRideKm() throws {
         let db = try makeDB()

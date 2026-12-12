@@ -524,11 +524,12 @@ public struct RideEngine: Codable, Equatable, Sendable {
         goneGpsM = 0
         lastFrameOdoKm = f.odometerKm
         if let s = f.speedKmh { speedKmh = s }      // a dropped reading (G1b) keeps the last one
-        if let tc = f.temperatureC { temperatureC = tc } else if f.temperatureNoReading { temperatureC = nil }   // B73: 0xFFFF clears
+        // N12-12: a beta scooter's temperature and power are stored with the ride but feed no warning
+        if f.layout.beta { temperatureC = nil } else if let tc = f.temperatureC { temperatureC = tc } else if f.temperatureNoReading { temperatureC = nil }   // B73: 0xFFFF clears
         if let g = f.gear { gear = g }
         if let c = f.capKmh { capKmh = c }
         currentA = f.currentA
-        powerW = f.powerW
+        powerW = f.layout.beta ? nil : f.powerW
         if let b = f.batteryPct { batteryPct = b }
         if let o = f.odometerKm { odometerKm = o }
         if f.shuttingDown { shuttingDownSeen = true }

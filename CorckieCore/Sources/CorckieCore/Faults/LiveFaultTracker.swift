@@ -12,6 +12,7 @@ public struct LiveFaultTracker: Sendable {
     public init() {}
 
     public mutating func frame(_ f: ScooterFrame) -> [Event] {
+        if f.layout.beta { return [] }      // N12-12: not checked on the road yet
         var out: [Event] = []
         if f.shuttingDown, prev?.shuttingDown == false, let s = prev?.speedKmh, s > FaultDetectors.f2MinKmh { out.append(.powerCut) }
         let on = f.brake && (f.currentA ?? 0) > FaultDetectors.f3MinA

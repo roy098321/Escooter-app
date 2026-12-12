@@ -106,6 +106,8 @@ public enum AfterRideFaults {
 
     /// Run one finished ride through every after-ride fault. Updates the books.
     public static func run(_ r: RideFaultInput, book: inout FaultBook, heat: inout HeatBook) -> FaultReport {
+        // N12-12: a beta scooter's readings are not checked yet: no finding, and nothing learned from them
+        if r.frames.first?.layout.beta == true { return FaultReport(findings: [], relearned: false) }
         var relearned = false
         if let fw = r.firmware {
             relearned = book.noteFirmware(fw, scooterId: r.scooterId)
@@ -168,6 +170,7 @@ public enum AfterRideFaults {
     public static func switchOn(scooterId: String, day: Int, park: (startV: Double, endV: Double, hours: Double, odoStartKm: Double?,
                                                                     odoEndKm: Double?)?,
                                 firstFrames: [ScooterFrame], charged: Bool, book: inout FaultBook) -> FaultReport {
+        if firstFrames.first?.layout.beta == true { return FaultReport(findings: [], relearned: false) }   // N12-12
         var findings: [FaultFinding] = []
         func gate(_ kind: FaultKind, _ value: Double?, minGap: Double = 0) {
             guard let value else { return }

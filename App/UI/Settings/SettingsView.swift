@@ -233,6 +233,9 @@ struct BatterySettingsView: View {
     /// hotfix .07: the active scooter model's sizes (G100: 16 / 15 / 13; G500: 21)
     @State private var packChoices = SettingsCatalog.packChoices
     @State private var chargerA = T.t46ChargerA
+    /// N12-12: the scooter's battery comes in several sizes: the rider types the one on the label
+    @State private var asksSize = false
+    @State private var typedAh = ""
     @State private var confirmRecalibrate = false
     @State private var recalibrated = false
     @State private var loaded = false
@@ -242,7 +245,23 @@ struct BatterySettingsView: View {
     var body: some View {
         List {
             Section {
-                if packChoices.count > 1 {
+                if asksSize {
+                    HStack {
+                        Text("Battery size")
+                        Spacer()
+                        TextField("On the label", text: $typedAh)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 140)
+                        Text("Ah").foregroundStyle(.secondary)
+                    }
+                    .onChange(of: typedAh) { _, v in
+                        guard loaded, let db, let ah = Double(v.replacingOccurrences(of: ",", with: ".")),
+                              ScooterModels.typedPackRange.contains(ah) else { return }
+                        BatterySettings.setPackAh(db, ah)
+                        AppModel.shared.applyPackSize()
+                    }
+                } else if packChoices.count > 1 {
                     SegmentedRow(title: "Battery size", options: packChoices.map { ($0, SettingsCatalog.ah($0)) }, selection: $packAh)
                         .onChange(of: packAh) { _, v in
                             guard loaded, let db else { return }
@@ -280,6 +299,8 @@ struct BatterySettingsView: View {
         .onAppear {
             loaded = false
             packChoices = BatterySettings.packChoices(db)
+            asksSize = ScooterModels.asksPackSize(model: BatterySettings.activeModel(db))
+            typedAh = asksSize ? (BatterySettings.riderPackAh(db).map { String(format: "%g", $0) } ?? "") : ""
             packAh = BatterySettings.packAh(db)
             chargerA = BatterySettings.chargerA(db)
             DispatchQueue.main.async { loaded = true }

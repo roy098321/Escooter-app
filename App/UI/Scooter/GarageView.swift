@@ -175,7 +175,7 @@ struct AddScooterSheet: View {
             VStack(spacing: 18) {
                 Image(systemName: "scooter").font(.system(size: 44)).foregroundStyle(Theme.accentInk).accessibilityHidden(true)
                 if link.pairingPending {
-                    Text(KnownScooters.foundText(model: link.foundModel ?? "Scooter", odometerKm: link.frame?.odometerKm, batteryPct: link.frame?.batteryPct))
+                    Text(KnownScooters.foundText(model: link.foundModel ?? "Scooter", odometerKm: link.frame?.shownTotalKm, batteryPct: link.frame?.batteryPct))
                         .font(.headline).multilineTextAlignment(.center)
                     Button { add(borrowing: false) } label: {
                         Text("Add to my Garage").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)

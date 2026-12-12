@@ -20,6 +20,8 @@ public struct ScooterFrame: Equatable, Sendable {
     /// B73 (batch 3): a fresh packet B says "no temperature yet" (0xFFFF, before the motor first runs): clear, never keep an old value
     public var temperatureNoReading = false
     public var currentA: Double?
+    /// N12-12: total km in whole kilometres (Teverun): for the service book, never for a ride's distance
+    public var totalKm: Int?
     /// Seconds since the last packet A / B
     public var ageA: Double?
     public var ageB: Double?
@@ -30,6 +32,9 @@ public struct ScooterFrame: Equatable, Sendable {
         self.t = t
     }
 
+    /// The scooter's total km to show: the exact counter, else the whole-km one
+    public var shownTotalKm: Double? { odometerKm ?? totalKm.map(Double.init) }
+
     /// Power, W (voltage × current) · PROTOCOL "Derived"
     public var powerW: Double? {
         guard let v = voltage, let i = currentA else { return nil }
@@ -39,13 +44,28 @@ public struct ScooterFrame: Equatable, Sendable {
 
 /// B102: the data layouts the app can read
 public enum ScooterLayout: String, Equatable, Sendable {
-    case g2, g500
+    case g2, g500, teverun, jager
+
+    /// N12-12: not checked on the road yet. Readings are recorded and shown, but no warning, fault check or tyre hint uses them.
+    public var beta: Bool { self == .teverun || self == .jager }
+
+    /// Current and temperature older than this count as missing (CALC_SPEC §1: 2 s). The beta scooters send about once a
+    /// second (Teverun, longest gap 3.3 s) and every 2 s (Jager GT).
+    public var freshS: Double { beta ? 5 : FrameAssembler.maxAgeBS }
+
+    /// Seconds between stored samples when the usual 5 would leave gaps: the Jager GT's packets come ~2 s apart, so "5 s or the
+    /// next packet" often lands past the 6 s that still counts as connected
+    public var sampleEveryS: Double? { self == .jager ? 4 : nil }
+
+    /// Does this scooter say whether its headlight is on?
+    public var sendsHeadlight: Bool { self != .teverun }
 
     /// Voltage readings outside this range are dropped (T05 for the G2's 48 V pack)
     public var voltageRange: ClosedRange<Double> {
         switch self {
         case .g2: return T.t05MinVoltage...T.t05MaxVoltage
         case .g500: return PacketG500.voltageRange
+        case .teverun, .jager: return PacketJager.voltageRange      // the Teverun sends no volts
         }
     }
 }
@@ -90,6 +110,8 @@ public struct FrameAssembler {
     /// The last moment under load; kept across a disconnect (a quick off / on after a ride is still a tired pack)
     public private(set) var g500LastLoadT: Double?
     public static let g500TempWindowS = 10.0
+    /// N12-12: Teverun / Jager GT
+    private var beta = BetaState()
     public private(set) var packetCount = 0
     public private(set) var unknownCount = 0
     /// Which packet made the last frame
@@ -123,6 +145,10 @@ public struct FrameAssembler {
             lastG500Time = t
             lastKind = .full
             noteG500(g, at: t)
+        case .teverun(let p):
+            return betaFrame(beta.take(p, at: t), at: t)
+        case .jager(let p):
+            return betaFrame(beta.take(p, at: t), at: t)
         case .unknown:
             unknownCount += 1
             if !bytes.allSatisfy({ $0 == 0xFF }) { foreignSinceReset += 1 }
@@ -131,7 +157,17 @@ public struct FrameAssembler {
         return frame(at: t)
     }
 
+    /// N12-12: a frame once enough packets passed the checksum, and only for a packet that brought something to show
+    private mutating func betaFrame(_ kind: Kind?, at t: Double) -> ScooterFrame? {
+        guard beta.trusted else { return nil }
+        packetsASinceReset += 1
+        guard let kind else { return nil }
+        lastKind = kind
+        return beta.frame(at: t)
+    }
+
     public func frame(at t: Double) -> ScooterFrame {
+        if beta.trusted, let b = beta.frame(at: t) { return b }
         var f = ScooterFrame(t: t)
         if let g = lastG500, let tg = lastG500Time {
             // B102: odometer, battery %, gear, cap and headlight are not sent: they stay nil / off
@@ -221,6 +257,7 @@ public struct FrameAssembler {
         g500AhSinceRest = 0
         g500PrevT = nil
         g500Temps = []
+        beta = BetaState()
         packetsASinceReset = 0
         foreignSinceReset = 0
     }

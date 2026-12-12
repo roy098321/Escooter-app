@@ -125,7 +125,7 @@ struct OnboardingView: View {
                 Label("Found", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ok)
                 if link.connected {
                     // D2 1a: which scooter it is, so the rider can match the km with the dashboard
-                    Text(KnownScooters.foundText(model: link.foundModel ?? "Scooter", odometerKm: link.frame?.odometerKm,
+                    Text(KnownScooters.foundText(model: link.foundModel ?? "Scooter", odometerKm: link.frame?.shownTotalKm,
                                                  batteryPct: link.frame?.batteryPct))
                         .font(.subheadline.weight(.semibold))
                         .multilineTextAlignment(.center)

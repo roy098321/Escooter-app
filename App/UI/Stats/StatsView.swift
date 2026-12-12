@@ -242,10 +242,10 @@ struct StatsView: View {
     @ViewBuilder private func energyTab(_ m: StatsModel) -> some View {
         if let e = m.energy {
             StatTileGrid(columns: 2) {
-                StatTile(value: String(format: "%.0f Wh/km", e.whPerKm), label: "Energy use")
+                if !m.packUnknown { StatTile(value: String(format: "%.0f Wh/km", e.whPerKm), label: "Energy use") }
                 StatTile(value: String(format: "%.1f km", e.kmPerPct), label: "per 1% battery")
                 StatTile(value: StatsCalc.charges(e.fullCharges), label: "Full charges used")
-                StatTile(value: String(format: "%.1f kWh", e.kWh), label: "Electricity")
+                if !m.packUnknown { StatTile(value: String(format: "%.1f kWh", e.kWh), label: "Electricity") }
             }
         } else {
             emptyCard

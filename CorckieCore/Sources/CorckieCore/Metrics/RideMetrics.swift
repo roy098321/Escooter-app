@@ -97,7 +97,7 @@ public struct RideSampler: Sendable {
     /// `startT` = the ride's start on the same clock (sample `t` = frame time − startT).
     public mutating func offer(_ frame: ScooterFrame, startT: Double) -> RideSample? {
         if let due = nextT, frame.t < due { return nil }
-        nextT = frame.t + intervalS
+        nextT = frame.t + min(intervalS, frame.layout.sampleEveryS ?? intervalS)
         var s = RideSample(t: frame.t - startT)
         s.speedKmh = frame.speedKmh
         s.voltage = frame.voltage
@@ -110,7 +110,7 @@ public struct RideSampler: Sendable {
             s.gear = frame.gear
             s.capKmh = frame.capKmh
             s.brake = frame.brake
-            s.light = frame.headlight
+            s.light = frame.layout.sendsHeadlight ? frame.headlight : nil
         }
         if let f = fix, frame.t - f.t <= Self.maxFixAgeS, frame.t >= f.t {
             s.lat = f.lat

@@ -87,7 +87,7 @@ enum RideSeriesLoader {
         guard let last = rows.first(where: { !$0.isSimulated && $0.kind == "ride" && $0.endAt != nil }), last.id == rideId,
               let endAt = last.endAt, let endPct = last.endRestPct else { return nil }
         let stored = (try? ChargeQueries(db).all()) ?? []
-        if stored.contains(where: { $0.afterRideId == rideId }) { return nil }
+        if stored.contains(where: { $0.afterRideId == rideId }) || BatterySettings.packUnknown(db) { return nil }
         let cal = CalibrationUpdater.current(db)
         let hours = ChargeTime.hoursToFull(fromPct: endPct, packAh: cal.packAh, chargerA: BatterySettings.chargerA(db))
         let offset = (try? RideQueries(db).ride(id: rideId))?.utcOffsetMin ?? 0

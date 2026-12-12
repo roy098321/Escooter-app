@@ -12,7 +12,7 @@ enum EnergyHintService {
     /// Called from FaultService.rideClosed (background queue) with the ride's decoded frames
     static func rideClosed(ride: RideRecord, frames: [ScooterFrame], samples: [RideSampleRecord], scooterId: String, firmware: String?,
                            db: AppDatabase) {
-        guard !db.isReadOnly, !GarageService.activeIsBorrowed(db), ride.kind == "ride",
+        guard !db.isReadOnly, !GarageService.activeIsBorrowed(db), ride.kind == "ride", frames.first?.layout.beta != true,   // N12-12
               let meters = ride.distanceM, let wh = ride.energyWhRaw else { return }
         let extra = try? db.writer.read { d in
             try Row.fetchOne(d, sql: "SELECT routeId, airTempC, headwindKmh, wet, wetOverride FROM ride WHERE id = ?", arguments: [ride.id])

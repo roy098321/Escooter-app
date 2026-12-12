@@ -11,10 +11,10 @@ public enum ScooterGatt {
     public static let advertisedName = "G2"
     /// N11-5 / B101: every advertised name we know, -> its model name. Same Beken BK-BLE-1.0 chip,
     /// same protocol, same read-only rules. Add a name here only after it was seen on a real scooter.
-    public static let knownNames: [String: String] = [
-        "G2": "RND G100",
-        "G500": "RND G500",
-    ]
+    /// (N12-12: the list lives in `ScooterProfile`; names that start with a fixed part are only there.)
+    public static let knownNames: [String: String] = ScooterProfile.all.reduce(into: [:]) { out, p in
+        out.merge(p.names) { a, _ in a }
+    }
     /// "RND" in the manufacturer data
     public static let manufacturerTag: [UInt8] = [0x52, 0x4E, 0x44]
 
@@ -25,7 +25,9 @@ public enum ScooterGatt {
         "F000FFC1-0451-4000-B000-000000000000",    // TI OAD image identify
         "F000FFC2-0451-4000-B000-000000000000",    // TI OAD image block
         "00010203-0405-0607-0809-0A0B0C0D1912",    // Telink OTA service
-        "00010203-0405-0607-0809-0A0B0C0D2B12"     // Telink OTA characteristic
+        "00010203-0405-0607-0809-0A0B0C0D2B12",    // Telink OTA characteristic
+        "49535343-8841-43F4-A8D4-ECBE34729BB3",    // N12-12: Teverun write channel
+        "FF62"                                     // N12-12: Jager GT write channel
     ]
 
     /// Upper case; 16-bit UUIDs written in full (0000XXXX-0000-1000-8000-00805F9B34FB) become XXXX.
@@ -41,9 +43,9 @@ public enum ScooterGatt {
         denied.contains(normalized(uuid))
     }
 
-    /// The only characteristic that may be subscribed to.
-    public static func maySubscribe(_ uuid: String) -> Bool {
-        normalized(uuid) == statusStream
+    /// The only characteristics that may be subscribed to: the connected scooter's own data channels (RND: FFF2 only).
+    public static func maySubscribe(_ uuid: String, on profile: ScooterProfile = .rnd) -> Bool {
+        profile.maySubscribe(uuid)
     }
 
     /// Reading is allowed for Device Information only.
@@ -53,7 +55,7 @@ public enum ScooterGatt {
 
     /// Is this advertisement our scooter? (a known name such as "G2" / "G500", or "RND" in the manufacturer data)
     public static func isScooter(name: String?, manufacturerData: [UInt8]) -> Bool {
-        if let name, knownNames[name] != nil { return true }
+        if ScooterProfile.named(name) != nil { return true }
         guard manufacturerData.count >= manufacturerTag.count else { return false }
         for start in 0...(manufacturerData.count - manufacturerTag.count)
         where Array(manufacturerData[start..<start + manufacturerTag.count]) == manufacturerTag {

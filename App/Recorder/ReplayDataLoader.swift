@@ -35,7 +35,8 @@ enum ReplayDataLoader {
             stops.append((startS: Double(s.startT) / 1000, endS: Double(s.endT ?? s.startT) / 1000))
         }
         let info = ReplayRideInfo(distanceM: ride.distanceM, avgMovingMps: ride.avgMovingMps, topSpeedMps: ride.topSpeedMps,
-                                  startPct: ride.startRestPct, endPct: ride.endRestPct, energyWh: ride.energyWhRaw,
+                                  startPct: ride.startRestPct, endPct: ride.endRestPct, energyWh: ride.energyWhRaw.flatMap { $0 > 0 ? $0 : nil },   // no volts sent: no number
+                                 
                                   elevGainM: ride.elevGainM, elevLossM: ride.elevLossM, tempPeakC: ride.tempPeakC, stops: ride.stops)
         let offset = ride.utcOffsetMin ?? 0
         let title = RideSummaryBuilder.title(startAt: ride.startAt, utcOffsetMin: offset)

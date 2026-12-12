@@ -1,5 +1,35 @@
 [
   {
+    "version": "112.131226.01",
+    "headline": "Two new scooters, in beta",
+    "items": [
+      {
+        "symbol": "scooter",
+        "title": "Teverun and Jager GT",
+        "line": "The app can now connect to them and record rides. Add one in Scooter, Garage."
+      },
+      {
+        "symbol": "exclamationmark.bubble",
+        "title": "What beta means",
+        "line": "Their numbers are new to the app, so it gives no heat or fault warnings on them yet."
+      },
+      {
+        "symbol": "minus.circle",
+        "title": "Blank, not zero",
+        "line": "Teverun does not send volts and Jager GT does not send total km. Those stay blank."
+      },
+      {
+        "symbol": "battery.100percent",
+        "title": "Type in the battery size",
+        "line": "Both come with different batteries. Copy the Ah from the label in Settings, Battery setup."
+      }
+    ],
+    "smallerFixes": 1,
+    "full": [
+      "With two scooters close together, Add another scooter now shows the right model name."
+    ]
+  },
+  {
     "version": "112.131226.00",
     "headline": "Days left, road wet or dry",
     "items": [

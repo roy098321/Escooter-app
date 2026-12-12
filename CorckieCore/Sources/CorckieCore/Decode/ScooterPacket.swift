@@ -84,6 +84,9 @@ public enum ScooterPacket: Equatable, Sendable {
     case b(PacketB)
     /// B102: RND G500 (one packet with everything it sends)
     case g500(PacketG500)
+    /// N12-12 (beta): checksum passed
+    case teverun(PacketTeverun)
+    case jager(PacketJager)
     /// Any other length or layout: counted, never decoded (e.g. the 128-byte FF line)
     case unknown(length: Int)
 }
@@ -91,10 +94,14 @@ public enum ScooterPacket: Equatable, Sendable {
 /// Decoder · CALC_SPEC §1. Read-only: it has no encoder (that lives in CorckieSim, for tests only).
 public enum Decoder {
     /// Raised whenever a decode rule changes, so old rides are re-computed from raw (DATA_MODEL V5).
-    /// 2 = B102: strict G2 layout check + the RND G500 packet.
+    /// 2 = B102: strict G2 layout check + the RND G500 packet. (N12-12 added two scooters and changed no RND rule: still 2.)
     public static let version = 2
 
     public static func decode(_ bytes: [UInt8]) -> ScooterPacket {
+        // N12-12: first, because a Teverun packet whose checksum is 0 could fit the loose G2 layout. No RND packet
+        // fits these two: a G2 packet A starts with its speed cap (never 55), a G500's with 24, and packet B is 11 bytes long.
+        if isTeverun(bytes) { return .teverun(PacketTeverun(bytes: bytes)) }
+        if isJager(bytes) { return .jager(PacketJager(bytes: bytes)) }
         if isG2PacketA(bytes) { return .a(PacketA(bytes: bytes)) }
         if bytes.count == 11 { return .b(PacketB(bytes: bytes)) }
         if isG500(bytes) { return .g500(PacketG500(bytes: bytes)) }

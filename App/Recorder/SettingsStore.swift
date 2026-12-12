@@ -53,6 +53,11 @@ enum BatterySettings {
         return v
     }
 
+    /// N12-12: the size is a guess until the rider types it in (models sold with several batteries)
+    static func packUnknown(_ db: AppDatabase?) -> Bool {
+        ScooterModels.asksPackSize(model: activeModel(db)) && riderPackAh(db) == nil
+    }
+
     /// Hotfix .07: the sizes Settings offers for the active scooter's model (G100: 16 / 15 / 13; G500: 21)
     static func packChoices(_ db: AppDatabase?) -> [Double] { ScooterModels.packChoices(model: activeModel(db)) }
 

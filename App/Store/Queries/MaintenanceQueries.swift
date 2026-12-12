@@ -52,6 +52,8 @@ struct MaintenanceQueries {
                 AND (scooterId IS NULL OR scooterId IN (SELECT id FROM scooter WHERE forgottenAt IS NULL))
                 ORDER BY startAt DESC LIMIT 1
                 """) { return odo }
+            // N12-12: a scooter that sends its total in whole km only (a per-scooter setting)
+            if let text = try String.fetchOne(db, sql: "SELECT json FROM setting WHERE key = 'scooter.totalKm'"), let km = Double(text) { return km }
             return try Self.rideKm(db)
         }
     }

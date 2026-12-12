@@ -2,6 +2,15 @@
 
 One section per release name (VB.DDMMYY.HH: version, batch, due date, hotfix). Plain words, one line per change.
 
+## 112.131226.01 — batch 12, second install: Teverun and Jager GT, in beta
+
+- N12-12: `ScooterProfile` says how each kind of scooter is found and which channels the app listens to; RND's entry is what was fixed in code before. Recognised by name, then by the service it offers, then by 3 packets that pass their checksum; until then no numbers.
+- Teverun: speed, brake, mode, battery %, whole total km, current and motor temperature (not checked yet). No volts, power or headlight. Ride km come from the wheel speed; the whole-km total is kept for the service book (`scooter.totalKm`).
+- Jager GT: speed, brake, mode, battery %, volts, headlight, current (not checked yet). No total km or temperature. Stored every 4 s, because its slow packets left false gaps at 5 s.
+- Beta readings are stored and shown but feed no heat warning, fault check or tyre hint.
+- Battery size is typed in for these two; until then no charge time, Wh or kWh is shown.
+- Still listening only: two write channels joined the never-touch list, and the guard tests cover every scooter kind.
+
 ## 112.131226.00 — batch 12, first install: days left, wet road, money that adds up, shorter trips
 
 - N12-8 (B115): every lifetime number comes from the same rides (`OverallCalc.onOneBasis`, all scooters or the filtered one, plus the pre-app estimate of the rider's first scooter); saved per km follows the chosen period in the Money card, the 30-day window is gone; "paid off" counts one scooter's own savings against its price. The odometer stays on the Scooter tab.

@@ -34,16 +34,25 @@ public enum ScooterModels {
         "RND G500": [21],
     ]
 
+    /// N12-12: models sold with several battery sizes: the app asks for the size on the label instead of guessing one
+    public static func asksPackSize(model: String?) -> Bool {
+        model == ScooterProfile.teverunModel || model == ScooterProfile.jagerModel
+    }
+
+    /// Battery sizes a rider can type in, Ah
+    public static let typedPackRange = 5.0...100.0
+
     public static func packChoices(model: String?) -> [Double] {
         if let m = model, let c = packChoicesByModel[m] { return c }
         if let p = pack(model: model) { return [p.packAh] }
+        if asksPackSize(model: model) { return [] }
         return packChoicesByModel["RND G100"] ?? [T.t42DefaultPackAh]
     }
 
     /// Hotfix .07: the pack voltage the battery maths uses (Wh = Ah × V): the model's nominal V, else the learned voltage class
     /// (`VoltageClass`, from a rested full reading), else T42 (48 V)
     public static func packV(model: String?, learnedClassV: Double? = nil) -> Double {
-        pack(model: model)?.nominalV ?? learnedClassV ?? T.t42PackVoltage
+        pack(model: model)?.nominalV ?? learnedClassV ?? (model == ScooterProfile.teverunModel ? 60 : T.t42PackVoltage)
     }
 
     /// Hotfix .07: the Device Information a model was first seen with, to spot a firmware change. Only models seen on a real
@@ -57,6 +66,8 @@ public enum ScooterModels {
         switch layout {
         case .g2: return "RND G100"
         case .g500: return "RND G500"
+        case .teverun: return ScooterProfile.teverunModel
+        case .jager: return ScooterProfile.jagerModel
         }
     }
 }

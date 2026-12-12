@@ -34,6 +34,8 @@ struct StatsModel {
     /// Hotfix .14 (N12-6): the Rides tab's "Per ride", the Energy tab, the Money tab's running total and paid-off bar
     var rideStats: PeriodRideStats?
     var energy: PeriodEnergy?
+    /// N12-12: the battery size isn't set, so nothing in Wh or kWh is shown
+    var packUnknown = false
     var energyPoints: [RideEnergyPoint] = []
     var savedByMonth: [SavedByMonth] = []
     var scooterPriceIls: Double?
@@ -105,7 +107,8 @@ enum StatsLoader {
         model.rideStats = PeriodRideStats.make(StatsCalc.rides(rides, in: p))
         model.energy = PeriodEnergy.make(totals, packWh: prices.packWh)
         let everyRide = (try? q.rides(from: 0, to: nowMs + OutsideTime.dayMs, scooterId: scooterId)) ?? []
-        model.energyPoints = RideEnergyPoint.last(everyRide, packWh: prices.packWh)
+        model.packUnknown = BatterySettings.packUnknown(db)
+        model.energyPoints = model.packUnknown ? [] : RideEnergyPoint.last(everyRide, packWh: prices.packWh)
         model.savedByMonth = SavedByMonth.make(everyRide, prices: prices, startIls: model.overall?.preAppNetIls ?? 0)
         // N12-8: what was saved riding THAT scooter against its price
         if let paid = scooterId ?? GarageService.tagId(db) {
