@@ -102,6 +102,47 @@ final class Batch113Tests: XCTestCase {
         XCTAssertFalse(w.shouldRestart(rideOn: true, allowed: true, lastDataAt: 10, now: 501), "a new ride gets its 20 s")
     }
 
+    // MARK: N13-5
+
+    /// The 23 Dec ride: a followed route, wheel km counting, no GPS fix at all: no place on the route
+    func testNoPlaceOnTheRouteBeforeGpsFoundOne() {
+        let path = (0...100).map { GeoPoint(lat: 0.001 * Double($0), lon: 0) }
+        guard var f = RouteFollower(destinationName: "Home", path: path, todayS: 1_800) else { return XCTFail("no route") }
+        let blind = f.update(position: nil, gpsFresh: false, rideDistanceM: 5_000, elapsedS: 600)
+        XCTAssertFalse(blind.located)
+        XCTAssertTrue(f.update(position: path[50], gpsFresh: true, rideDistanceM: 5_500, elapsedS: 660).located)
+        // a tunnel after that: the wheel carries the place on
+        let tunnel = f.update(position: path[50], gpsFresh: false, rideDistanceM: 6_000, elapsedS: 700)
+        XCTAssertTrue(tunnel.located)
+        XCTAssertTrue(tunnel.deadReckoned)
+    }
+
+    /// Battery falling along a 14 km route: with GPS there is an arrival number, a minute after the last fix there is none
+    func testNoArrivalBatteryWithoutGps() {
+        func ride(silentS: Double) -> (said: [V09Message], arrival: Double?) {
+            var d = V09Director()
+            var said: [V09Message] = []
+            for s in 0...900 {
+                let km = Double(s) * 0.008
+                var i = V09Input(t: Double(s), pct: 60 - km * 4, rideKm: km, speedKmh: 29, usualPctPerKm: 4, routeKm: 14, alongKm: 0,
+                                 elapsedS: Double(s), remainingS: 1_500)
+                i.levelPct = 60 - km * 4
+                i.levelStartPct = 60
+                i.tensReached = []
+                i.gpsSilentS = silentS
+                said += d.update(i)
+            }
+            return (said, d.numbers.arrivalPct)
+        }
+        func arrivalLines(_ m: [V09Message]) -> Int { m.filter { ["drop", "low"].contains($0.kind) }.count }
+        let known = ride(silentS: 0), blind = ride(silentS: V09Director.gpsSilentMaxS + 1)
+        XCTAssertNotNil(known.arrival)
+        XCTAssertGreaterThan(arrivalLines(known.said), 0)
+        XCTAssertNil(blind.arrival)
+        XCTAssertEqual(arrivalLines(blind.said), 0)
+        XCTAssertFalse(blind.said.contains(.turnBackSoon) || blind.said.contains(.turnBackNow))
+    }
+
     // MARK: N13-2
 
     func testRidesWithoutABatteryReadingAreSaid() {

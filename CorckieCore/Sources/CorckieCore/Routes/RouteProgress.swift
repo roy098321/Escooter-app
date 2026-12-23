@@ -92,6 +92,8 @@ public struct RouteFollower: Equatable, Sendable {
         public var deadReckoned: Bool
         /// Where to draw the dot when `deadReckoned`
         public var dot: GeoPoint?
+        /// N13-5: a GPS fix has put the rider on the route in this ride; false = `alongM` is only the route's start, not a position
+        public var located: Bool = true
     }
 
     /// - Parameters:
@@ -128,7 +130,7 @@ public struct RouteFollower: Equatable, Sendable {
             remainingS = todayRemainingS(alongM: alongM)
         }
         return Step(alongM: alongM, remainingS: remainingS, offPath: offPath, deadReckoned: dead,
-                    dot: dead ? point(at: alongM) : nil)
+                    dot: dead ? point(at: alongM) : nil, located: startAlongM != nil)
     }
 }
 

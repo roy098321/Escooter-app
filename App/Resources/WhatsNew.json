@@ -24,8 +24,9 @@
         "line": "First row in Settings. One press prepares it, one more shares it."
       }
     ],
-    "smallerFixes": 2,
+    "smallerFixes": 3,
     "full": [
+      "Without GPS the voice no longer guesses your arrival battery.",
       "Asking Siri to ride to a place while the scooter is off keeps the place for your next ride.",
       "Stats says so when a ride had no battery reading."
     ]

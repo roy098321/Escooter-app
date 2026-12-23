@@ -183,6 +183,7 @@ final class RideVoice {
             vi.tensReached = RideBatteryService.shared.reachedNow
         }
         // A-15: km left, the same number as the live battery tile (A-14)
+        vi.gpsSilentS = input.secondsWithoutGps      // N13-5: no arrival battery without GPS
         vi.kmLeft = LiveRange.shared.km(levelPct: input.smoothedBatteryPct ?? input.scooterBatteryPct)
         for m in v09.update(vi) { say(m, numbers: v09.numbers) }
     }

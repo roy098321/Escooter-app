@@ -188,7 +188,8 @@ public struct LiveScreenDriver: Sendable {
             arrival = ArrivalStrip(text: ArrivalStrip.text(destination: f.destinationName, arrivalS: shown, nowS: t, utcOffsetMin: utcOffsetMin),
                                    offRoute: step.offPath, deadReckoned: step.deadReckoned,
                                    short: ArrivalStrip.shortText(arrivalS: shown, nowS: t, utcOffsetMin: utcOffsetMin))
-            if !step.offPath {
+            // N13-5: no place on the route before GPS has found one (23 Dec: 14 km "at the start" gave a wrong arrival battery)
+            if !step.offPath, step.located {
                 progress = RouteLiveProgress(name: f.destinationName, routeKm: f.totalM / 1000, alongKm: step.alongM / 1000)
                 arrived = step.alongM >= f.totalM - Self.arrivedWithinM
             }

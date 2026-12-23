@@ -223,6 +223,8 @@ public struct V09Input: Sendable {
     public var tensReached: [Int]?
     /// A-15 / A-14: whole km left at the smoothed level, the same number as the live battery tile (nil = still learning)
     public var kmLeft: Int?
+    /// N13-5: seconds since the last GPS fix (0 = fresh)
+    public var gpsSilentS: Double = 0
 
     public init(t: Double, pct: Double?, tempC: Double? = nil, rideKm: Double, speedKmh: Double? = nil, courseDeg: Double? = nil,
                 usualPctPerKm: Double? = nil, reservePct: Double = T.t80ReserveDefaultPct, routeKm: Double? = nil, alongKm: Double? = nil,
@@ -363,6 +365,9 @@ public struct V09Director: Sendable {
     public static let turnBackNowM = 50.0
     /// Power limit: said this many % before the learned limit
     public static let powerLimitAheadPct = 3
+    /// N13-5 (owner, 23 Dec): no GPS for longer than this = the place on the route is not known, so nothing that needs it is said:
+    /// arrival battery, turning back, late, arrival time. A short tunnel stays under it.
+    public static let gpsSilentMaxS = 60.0
 
     private var engine = EngineTempTracker()
     /// B73: engine lines only once the motor has pushed on this ride (a temperature from before the ride says nothing about now)
@@ -436,7 +441,20 @@ public struct V09Director: Sendable {
         return (pct + alongKm * ratePctPerKm - reservePct) / (2 * ratePctPerKm)
     }
 
-    public mutating func update(_ i: V09Input) -> [V09Message] {
+    public mutating func update(_ input: V09Input) -> [V09Message] {
+        var i = input
+        if i.gpsSilentS > Self.gpsSilentMaxS {
+            i.routeKm = nil
+            i.alongKm = nil
+            i.remainingS = nil
+            estWindow = []          // with GPS back the estimate must hold steady for a minute again
+            queue.removeAll { q in
+                switch q.msg {
+                case .arrivingLow, .backOnTrack, .runningLate, .backOnTime: return true
+                default: return false
+                }
+            }
+        }
         var urgent: [V09Message] = []
         if let s = i.speedKmh { speeds.append(s); if speeds.count > 10 { speeds.removeFirst() } }
         if let c = i.courseDeg { courses.append(c); if courses.count > 10 { courses.removeFirst() } }
