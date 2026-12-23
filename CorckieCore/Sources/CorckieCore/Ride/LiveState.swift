@@ -151,7 +151,9 @@ public struct LiveStateBuilder: Equatable, Sendable {
             battery = nil
             estimated = false
         }
-        let batteryInt = battery.map { Int($0.rounded()) }
+        // N13-6: without the scooter the number is worked out from GPS km; with both gone it would stand still, so none is shown
+        let blind = estimated && (input.phase == .riding || input.phase == .starting) && input.secondsWithoutGps > LiveFailsafe.gpsSilentMaxS
+        let batteryInt = blind ? nil : battery.map { Int($0.rounded()) }
         let text: String
         if let b = batteryInt { text = estimated ? "~\(b)% est." : "\(b)%" } else { text = "–" }
 
@@ -161,7 +163,7 @@ public struct LiveStateBuilder: Equatable, Sendable {
 
         return LiveState(speedKmh: speed.map { Int($0.rounded()) }, speedSource: source,
                          speedLabel: source == .gps ? "GPS" : nil, speedGreyed: source == .gps,
-                         batteryPct: batteryInt, batteryText: text, batteryEstimated: estimated,
+                         batteryPct: batteryInt, batteryText: text, batteryEstimated: estimated && !blind,
                          chips: chips,
                          showStartingDot: input.starting)
     }

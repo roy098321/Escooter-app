@@ -225,6 +225,8 @@ public struct V09Input: Sendable {
     public var kmLeft: Int?
     /// N13-5: seconds since the last GPS fix (0 = fresh)
     public var gpsSilentS: Double = 0
+    /// N13-6: the scooter is connected (false: its battery level stands still while the ride goes on)
+    public var scooterLive: Bool = true
 
     public init(t: Double, pct: Double?, tempC: Double? = nil, rideKm: Double, speedKmh: Double? = nil, courseDeg: Double? = nil,
                 usualPctPerKm: Double? = nil, reservePct: Double = T.t80ReserveDefaultPct, routeKm: Double? = nil, alongKm: Double? = nil,
@@ -455,6 +457,16 @@ public struct V09Director: Sendable {
                 }
             }
         }
+        if !i.scooterLive {
+            // N13-6: a level that stands still makes the arrival look better than it is
+            estWindow = []
+            queue.removeAll { q in
+                switch q.msg {
+                case .arrivingLow, .backOnTrack: return true
+                default: return false
+                }
+            }
+        }
         var urgent: [V09Message] = []
         if let s = i.speedKmh { speeds.append(s); if speeds.count > 10 { speeds.removeFirst() } }
         if let c = i.courseDeg { courses.append(c); if courses.count > 10 { courses.removeFirst() } }
@@ -538,7 +550,7 @@ public struct V09Director: Sendable {
                     enqueue(.usingMore(aboveUsualPct: above, kmLeft: i.kmLeft), i)      // A-15: the rate is no longer spoken
                 }
             }
-            if let arrive = Self.arrivalPct(level: pct, startPct: start, rideKm: i.rideKm, routeKm: i.routeKm, alongKm: i.alongKm,
+            if i.scooterLive, let arrive = Self.arrivalPct(level: pct, startPct: start, rideKm: i.rideKm, routeKm: i.routeKm, alongKm: i.alongKm,
                                             history: i.history) {
                 numbers.arrivalPct = arrive
                 if !arrivedMuted { batteryLines(arrive, level: pct, start: start, i, &urgent) }

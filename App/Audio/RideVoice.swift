@@ -33,6 +33,7 @@ final class RideVoice {
     var usualStops: [GeoPoint] = [] { didSet { stopDist = [:] } }
     private var stopDist: [Int: Double] = [:]
     private var v09 = V09Director()
+    private var noGpsLine = NoGpsLine()
     private var arrivalLine = ArrivalLineTracker()
     private var lastPos: (lat: Double, lon: Double)?
     private var course: Double?
@@ -67,6 +68,7 @@ final class RideVoice {
             arrivalPlayed = false
             director.beginRide()
             v09 = V09Director()
+            noGpsLine = NoGpsLine()
             arrivalLine.reset()
             lastRideKm = 0
             destinationName = nil
@@ -157,6 +159,11 @@ final class RideVoice {
             askCue = cue
         }
         guard V09Settings.isOn else { return }
+        // N13-6: said once, the phone may be in a pocket
+        if noGpsLine.update(gpsSilentS: input.secondsWithoutGps, gpsOffOnPurpose: input.phoneGpsOff, at: t) {
+            SoundPlayer.shared.say(NoGpsLine.line)
+            Log.info(source: "voice", "N13-6: said \"\(NoGpsLine.line)\"")
+        }
         if let lat = input.lat, let lon = input.lon {
             if let p = lastPos {
                 let a = GeoPoint(lat: p.lat, lon: p.lon), b = GeoPoint(lat: lat, lon: lon)
@@ -183,6 +190,7 @@ final class RideVoice {
             vi.tensReached = RideBatteryService.shared.reachedNow
         }
         // A-15: km left, the same number as the live battery tile (A-14)
+        vi.scooterLive = input.scooterLinked         // N13-6
         vi.gpsSilentS = input.secondsWithoutGps      // N13-5: no arrival battery without GPS
         vi.kmLeft = LiveRange.shared.km(levelPct: input.smoothedBatteryPct ?? input.scooterBatteryPct)
         for m in v09.update(vi) { say(m, numbers: v09.numbers) }

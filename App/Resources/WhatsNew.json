@@ -24,9 +24,11 @@
         "line": "First row in Settings. One press prepares it, one more shares it."
       }
     ],
-    "smallerFixes": 3,
+    "smallerFixes": 5,
     "full": [
-      "Without GPS the voice no longer guesses your arrival battery.",
+      "Without GPS or the scooter's battery reading, the app no longer guesses your arrival time or arrival battery.",
+      "If GPS is gone for a minute, the voice says so once.",
+      "\"Arrived\" is only said when GPS really places you there.",
       "Asking Siri to ride to a place while the scooter is off keeps the place for your next ride.",
       "Stats says so when a ride had no battery reading."
     ]

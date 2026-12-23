@@ -17,6 +17,9 @@ final class RideBatteryService {
     /// This ride was picked up after a relaunch (the voice skips its start line)
     private(set) var resumed = false
 
+    /// The scooter link is away since then (nil = connected)
+    private var awaySince: Double?
+
     private init() {}
 
     var level: Double? { state?.level }
@@ -29,6 +32,7 @@ final class RideBatteryService {
     func tick(_ input: LiveInput, at t: Double, database: AppDatabase?) -> Double? {
         guard let key = input.rideStartT else { return nil }
         if state?.rideKey != key {
+            awaySince = nil
             whPerPct = database.map { CalibrationUpdater.current($0).whPerPct }
             if let saved = Self.load(), saved.rideKey == key {
                 state = saved
@@ -41,6 +45,13 @@ final class RideBatteryService {
                 if (input.rideDistanceM ?? 0) >= 200 { fresh.resumed(at: t); resumed = true } else { resumed = false }
                 state = fresh
             }
+        }
+        // N13-6: what was used while the scooter was away was not measured: the level starts again from the live reading
+        if !input.scooterLinked {
+            if awaySince == nil { awaySince = t }
+        } else if let a = awaySince {
+            awaySince = nil
+            if t - a > LiveFailsafe.relinkReseedS, state?.level != nil { state?.resumed(at: t) }
         }
         let live = input.scooterLinked ? input.scooterBatteryPct : nil
         reachedNow = state?.update(t: t, livePct: live, powerW: input.scooterPowerW, currentA: input.scooterCurrentA,

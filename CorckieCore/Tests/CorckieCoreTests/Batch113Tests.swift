@@ -143,6 +143,131 @@ final class Batch113Tests: XCTestCase {
         XCTAssertFalse(blind.said.contains(.turnBackSoon) || blind.said.contains(.turnBackNow))
     }
 
+    // MARK: N13-6 failsafes
+
+    private var road: [GeoPoint] { (0...100).map { GeoPoint(lat: 10 + 0.001 * Double($0), lon: 10) } }     // about 11 km
+
+    private func live(_ p: GeoPoint?, noGpsS: Double = 0, rideM: Double, linked: Bool = true) -> LiveInput {
+        LiveInput(scooterSpeedKmh: linked ? 25 : nil, scooterLinked: linked, scooterBatteryPct: 60, secondsWithoutGps: noGpsS,
+                  phase: .riding, phoneMode: !linked, lat: p?.lat, lon: p?.lon, rideElapsedS: 60, rideDistanceM: rideM)
+    }
+
+    private func following() -> LiveScreenDriver {
+        var d = LiveScreenDriver()
+        d.follow(RouteFollower(destinationName: "Home", path: road, todayS: 1_800))
+        return d
+    }
+
+    /// 1: no arrival time before GPS found the rider; a tunnel after that keeps it
+    func testNoArrivalTimeWithoutAPlace() {
+        var d = following()
+        let blind = d.update(live(nil, noGpsS: 300, rideM: 3_000), at: 1_000)
+        XCTAssertNil(blind.arrival)
+        XCTAssertNil(blind.remainingS)
+        XCTAssertNil(blind.routeProgress)
+        XCTAssertNotNil(d.update(live(road[30], rideM: 3_300), at: 1_001).arrival)
+        XCTAssertNotNil(d.update(live(road[30], noGpsS: 20, rideM: 3_400), at: 1_021).arrival)
+        // off the route the straight line needs GPS
+        let off = GeoPoint(lat: road[40].lat, lon: 10.02)
+        XCTAssertNotNil(d.update(live(off, rideM: 5_000), at: 1_100).arrival)
+        XCTAssertNil(d.update(live(off, noGpsS: 61, rideM: 5_400), at: 1_161).arrival)
+    }
+
+    /// 2: the scooter is gone: no arrival battery, and none for a minute after it is back
+    func testNoArrivalBatteryWithoutTheScooter() {
+        var d = V09Director()
+        func step(_ s: Int, live: Bool) -> Double? {
+            var i = V09Input(t: Double(s), pct: 50, rideKm: 5, speedKmh: 25, routeKm: 14, alongKm: 5, elapsedS: Double(s))
+            i.levelPct = 50
+            i.levelStartPct = 70
+            i.tensReached = []
+            i.scooterLive = live
+            _ = d.update(i)
+            return d.numbers.arrivalPct
+        }
+        for s in 0..<90 { _ = step(s, live: true) }
+        XCTAssertNotNil(step(90, live: true))
+        XCTAssertTrue(d.numbers.stable)
+        XCTAssertNil(step(91, live: false))
+        XCTAssertNotNil(step(92, live: true))
+        XCTAssertFalse(d.numbers.stable)
+    }
+
+    /// 3: the wheel distance alone never says "arrived"
+    func testArrivedNeedsARealFix() {
+        var d = following()
+        _ = d.update(live(road[95], rideM: 10_500), at: 1_000)
+        XCTAssertFalse(d.update(live(road[95], noGpsS: 30, rideM: 10_690), at: 1_030).arrived)
+        XCTAssertFalse(d.update(live(road[95], noGpsS: 60, rideM: 11_200), at: 1_060).arrived)
+        XCTAssertTrue(d.update(live(road[100], rideM: 11_210), at: 1_061).arrived)
+    }
+
+    /// 4: the scooter and GPS both gone: no battery number; one of them is enough for one
+    func testNoBatteryNumberWithoutScooterAndGps() {
+        var b = LiveStateBuilder()
+        func text(_ linked: Bool, _ silentS: Double, _ phase: RidePhase = .riding) -> String {
+            b.update(LiveInput(scooterLinked: linked, scooterBatteryPct: 64, estimatedBatteryPct: linked ? nil : 61,
+                               secondsWithoutGps: silentS, phase: phase, phoneMode: !linked)).batteryText
+        }
+        XCTAssertEqual(text(false, 0), "~61% est.")
+        XCTAssertEqual(text(false, 61), "\u{2013}")
+        XCTAssertEqual(text(true, 61), "64%")
+        XCTAssertEqual(text(false, 61, .ready), "~61% est.")
+    }
+
+    /// 5: "dark before you arrive" needs a place
+    func testNoDarkWarningWithoutGps() {
+        func warned(_ silentS: Double, at t: Double) -> Bool {
+            var d = LiveScreenDriver()
+            return d.update(live(road[0], noGpsS: silentS, rideM: 100), at: t).warnings.contains(.darkBeforeArrival)
+        }
+        // the first minute of a day in which 15 minutes later it is dark
+        let day = 1_797_984_000.0
+        guard let t = stride(from: day, to: day + 86_400, by: 60).first(where: {
+            SunPosition.darkBeforeArrival(lat: 10, lon: 10, nowS: $0, remainingS: nil)
+        }) else { return XCTFail("no sunset") }
+        XCTAssertTrue(warned(0, at: t))
+        XCTAssertFalse(warned(61, at: t))
+    }
+
+    /// 6: wheel km and the place 2 km apart: not trusted, until 500 m agree again
+    func testWheelAndPlaceMustAgree() {
+        var c = PlaceCheck()
+        for m in stride(from: 0.0, through: 1_900, by: 10) { c.update(wheelM: m, alongM: 0) }
+        XCTAssertTrue(c.trusted)
+        for m in stride(from: 1_910.0, through: 2_100, by: 10) { c.update(wheelM: m, alongM: 0) }
+        XCTAssertFalse(c.trusted)
+        for m in stride(from: 2_110.0, through: 3_100, by: 10) { c.update(wheelM: m, alongM: m) }
+        XCTAssertTrue(c.trusted)
+        // the wheel distance of a reconnect comes in one jump: not a drift
+        c.update(wheelM: 9_000, alongM: 3_100)
+        c.update(wheelM: 9_010, alongM: 3_110)
+        XCTAssertTrue(c.trusted)
+
+        var d = following()
+        var last = d.update(live(road[10], rideM: 0), at: 0)
+        XCTAssertNotNil(last.arrival)
+        for k in 1...250 { last = d.update(live(road[10], rideM: Double(k) * 10), at: Double(k)) }     // the place stands still for 2.5 km
+        XCTAssertNil(last.arrival)
+        XCTAssertNil(last.routeProgress)
+        // without the scooter the wheel distance stands still: GPS alone is trusted
+        var g = following()
+        for k in 0...80 { last = g.update(live(road[k], rideM: 0, linked: false), at: Double(k)) }
+        XCTAssertNotNil(last.arrival)
+    }
+
+    /// 7: said once, after a minute the app saw itself
+    func testNoGpsIsSaidOnce() {
+        var n = NoGpsLine()
+        XCTAssertFalse(n.update(gpsSilentS: 500, gpsOffOnPurpose: false, at: 0), "time from before a restart does not count")
+        XCTAssertFalse(n.update(gpsSilentS: 559, gpsOffOnPurpose: false, at: 59))
+        XCTAssertTrue(n.update(gpsSilentS: 560, gpsOffOnPurpose: false, at: 60))
+        XCTAssertFalse(n.update(gpsSilentS: 0, gpsOffOnPurpose: false, at: 61))
+        for s in 62...200 { XCTAssertFalse(n.update(gpsSilentS: Double(s), gpsOffOnPurpose: false, at: Double(s))) }
+        var off = NoGpsLine()
+        for s in 0...100 { XCTAssertFalse(off.update(gpsSilentS: Double(s + 1), gpsOffOnPurpose: true, at: Double(s))) }
+    }
+
     // MARK: N13-2
 
     func testRidesWithoutABatteryReadingAreSaid() {

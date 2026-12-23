@@ -26,6 +26,7 @@ public struct RouteFollower: Equatable, Sendable {
     private var anchorAlongM: Double?
     private var anchorRideM: Double?
     private var offPath = false
+    private var check = PlaceCheck()
 
     public init?(destinationName: String, path: [GeoPoint], todayS: Double) {
         guard path.count >= 2, todayS > 0 else { return nil }
@@ -94,13 +95,19 @@ public struct RouteFollower: Equatable, Sendable {
         public var dot: GeoPoint?
         /// N13-5: a GPS fix has put the rider on the route in this ride; false = `alongM` is only the route's start, not a position
         public var located: Bool = true
+        /// N13-6: where on the route the last real fix was (nil = off the route or none yet); "arrived" needs this, not the wheel distance
+        public var fixAlongM: Double?
+        /// N13-6: false = wheel km and the place on the route are over 2 km apart
+        public var trusted: Bool = true
     }
 
     /// - Parameters:
     ///   - position: the newest fix (may be old); `gpsFresh` says whether it is current
     ///   - rideDistanceM: wheel distance of this ride so far (nil when unknown)
     ///   - elapsedS: seconds since the ride started
-    public mutating func update(position: GeoPoint?, gpsFresh: Bool, rideDistanceM: Double?, elapsedS: Double) -> Step {
+    ///   - wheelLive: the scooter is connected, so the wheel distance counts on
+    public mutating func update(position: GeoPoint?, gpsFresh: Bool, rideDistanceM: Double?, elapsedS: Double,
+                                wheelLive: Bool = true) -> Step {
         var dead = false
         if gpsFresh, let p = position {
             let hit = project(p, from: max(0, alongM - 100))
@@ -120,6 +127,14 @@ public struct RouteFollower: Equatable, Sendable {
             dead = true
         }
 
+        if offPath {
+            check.reset()
+        } else if startAlongM != nil, wheelLive, let r = rideDistanceM {
+            check.update(wheelM: r, alongM: alongM)
+        } else {
+            check.pause()
+        }
+
         let remainingS: Double
         if offPath, let p = position {
             let end = path[path.count - 1]
@@ -130,7 +145,7 @@ public struct RouteFollower: Equatable, Sendable {
             remainingS = todayRemainingS(alongM: alongM)
         }
         return Step(alongM: alongM, remainingS: remainingS, offPath: offPath, deadReckoned: dead,
-                    dot: dead ? point(at: alongM) : nil, located: startAlongM != nil)
+                    dot: dead ? point(at: alongM) : nil, located: startAlongM != nil, fixAlongM: anchorAlongM, trusted: check.trusted)
     }
 }
 

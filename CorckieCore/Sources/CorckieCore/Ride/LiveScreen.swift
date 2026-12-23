@@ -157,7 +157,8 @@ public struct LiveScreenDriver: Sendable {
         if input.phase == .riding, var f = follower {
             let pos = (input.lat != nil && input.lon != nil) ? GeoPoint(lat: input.lat!, lon: input.lon!) : nil
             let fresh = input.secondsWithoutGps == 0
-            step = f.update(position: pos, gpsFresh: fresh, rideDistanceM: input.rideDistanceM, elapsedS: input.rideElapsedS ?? 0)
+            step = f.update(position: pos, gpsFresh: fresh, rideDistanceM: input.rideDistanceM, elapsedS: input.rideElapsedS ?? 0,
+                            wheelLive: input.scooterLinked)
             follower = f
         }
         var shown: BannerQueue.Shown?
@@ -181,7 +182,11 @@ public struct LiveScreenDriver: Sendable {
         var progress: RouteLiveProgress?
         var arrived = false
         var remaining: Double?
-        if let step = step, let f = follower {
+        // N13-6: arrival numbers only from a known place: on the route once GPS found the rider there and the wheel km agree
+        // (without GPS the wheel carries the place on, so with the scooter gone too there is none), off the route only while GPS is there (the straight line to the end needs it)
+        let gpsSilent = input.secondsWithoutGps > LiveFailsafe.gpsSilentMaxS
+        let placeKnown = step.map { $0.offPath ? !gpsSilent : ($0.located && $0.trusted && (!gpsSilent || input.scooterLinked)) } ?? false
+        if let step = step, let f = follower, placeKnown {
             let slower = LowBatteryPower.timeFactor(batteryPct: input.scooterBatteryPct.map { Int($0.rounded()) }, learned: lowBatteryPower)
             let shown = arrivalDisplay.show(remainingS: step.remainingS * slower, nowS: t)
             remaining = step.remainingS * slower
@@ -189,9 +194,9 @@ public struct LiveScreenDriver: Sendable {
                                    offRoute: step.offPath, deadReckoned: step.deadReckoned,
                                    short: ArrivalStrip.shortText(arrivalS: shown, nowS: t, utcOffsetMin: utcOffsetMin))
             // N13-5: no place on the route before GPS has found one (23 Dec: 14 km "at the start" gave a wrong arrival battery)
-            if !step.offPath, step.located {
+            if !step.offPath {
                 progress = RouteLiveProgress(name: f.destinationName, routeKm: f.totalM / 1000, alongKm: step.alongM / 1000)
-                arrived = step.alongM >= f.totalM - Self.arrivedWithinM
+                arrived = (step.fixAlongM ?? -.infinity) >= f.totalM - Self.arrivedWithinM     // N13-6: a real fix, not the wheel
             }
             if step.deadReckoned, let d = step.dot { dotOverride = LivePath.Coord(lat: d.lat, lon: d.lon) }
             if !step.offPath {
@@ -242,7 +247,8 @@ public struct LiveScreenDriver: Sendable {
                 on.insert(.powerLimitSoon)
             }
             // dark before you arrive: once per ride, clears when it is dark or the ride ends
-            if !stripDarkDone, let lat = input.lat, let lon = input.lon {
+            // N13-6: silent without GPS, and on a followed route without a known place
+            if !stripDarkDone, !gpsSilent, follower == nil || placeKnown, let lat = input.lat, let lon = input.lon {
                 if SunPosition.isDark(lat: lat, lon: lon, epochS: t) {
                     stripDarkDone = true
                 } else if SunPosition.darkBeforeArrival(lat: lat, lon: lon, nowS: t, remainingS: remaining) {
