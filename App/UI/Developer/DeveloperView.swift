@@ -32,7 +32,6 @@ struct DeveloperView: View {
                 ShowOnboardingRow()
                 // N5-2: moved here from Settings
                 tool("Ride not recorded", "exclamationmark.bubble", []) { MissedRideView() }
-                tool("Export log", "doc.zipper", []) { ExportLogView() }
                 tool("Report a problem", "exclamationmark.bubble", []) { ReportProblemView() }
                 tool("Permissions", "lock.shield", ["h1"]) { PermissionsView() }
                 tool("Scooter", "scooter", ["b1", "b2", "b3", "b4", "b5", "b8", "b9"]) { ScooterCheckView() }

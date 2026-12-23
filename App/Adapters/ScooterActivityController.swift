@@ -25,7 +25,7 @@ final class ScooterActivityController {
         RideIntentBridge.start = { key in
             if let key {
                 let chosen = key == "next" ? QuickDialNext.key() : key
-                RouteFollowSelection.shared.choose(key: chosen)
+                RouteFollowSelection.shared.pick(key: chosen)      // N13-4: the place already picked stays picked
             }
             RideVoice.shared.startTapped()
             RecorderService.shared.press(.startPressed)

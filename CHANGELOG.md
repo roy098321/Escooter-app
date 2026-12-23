@@ -2,6 +2,13 @@
 
 One section per release name (VB.DDMMYY.HH: version, batch, due date, hotfix). Plain words, one line per change.
 
+## 113.271226.00 — batch 13: destination picked in advance, GPS after a restart, charges, ride report
+
+- N13-3 (B119): a ride resumed after the app was restarted turns location and "ride active" on again (`Recorder.recover`); before, it recorded without GPS and barometer and the ride screen stayed closed. Safety net (`SensorWatch`): no fix and no barometer reading for 20 s in a ride starts the sensors again, at most once a minute.
+- N13-4: a picked destination is saved (`AdvancePick`), survives an app restart and holds 15 min for a ride to start; wheeling the scooter out neither uses nor clears it; used once. Home shows "Next ride · 15 min". A resumed ride keeps its destination. Siri's "Ride to ..." keeps the place when the scooter is not connected, and Siri or Start no longer clears a place that was already picked.
+- N13-2 (B118): the Stats periods, savings and the ride's Cost use the battery use each ride shows (`usedPctShown`), not only the rested drop, so rides that end with the scooter switched off count. Energy says how many rides had no battery reading.
+- N13-1: Settings starts with "Send a ride report" for everyone (was Developer, Export log): 18 MB, a fixed part, the 3 newest rides in full, then the rides worth looking at first (`RideReport`), `manifest.json` with the reasons, a watch list per version. Press and hold for the version without names and places, or without GPS.
+
 ## 112.131226.01 — batch 12, second install: Teverun and Jager GT, in beta
 
 - N12-12: `ScooterProfile` says how each kind of scooter is found and which channels the app listens to; RND's entry is what was fixed in code before. Recognised by name, then by the service it offers, then by 3 packets that pass their checksum; until then no numbers.

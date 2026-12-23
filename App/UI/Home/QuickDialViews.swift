@@ -90,6 +90,8 @@ struct QuickDialRow: View {
     let selectedKey: String?
     let summary: String
     let warning: String?
+    /// N13-4: how long the pick holds for the next ride
+    var nextRide: String?
     let onTap: (QuickDialItem) -> Void
     let onClear: () -> Void
     let onMore: () -> Void
@@ -145,6 +147,13 @@ struct QuickDialRow: View {
                     .lineLimit(2)
             }
             .accessibilityElement(children: .combine)
+            if let nextRide {
+                Text(nextRide)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.top, -6)
+            }
         }
         .frame(maxWidth: .infinity)
     }

@@ -50,7 +50,7 @@ final class MissedRideTests: XCTestCase {
                      ExportCap.DetailFile(name: "old-r", atMs: 1, kind: .raw, bytes: 100),
                      ExportCap.DetailFile(name: "mid-r", atMs: 2, kind: .raw, bytes: 100)]
         XCTAssertEqual(ExportCap.dropOrder(files).map(\.name), ["old-r", "old-s", "mid-r", "new-s"])
-        XCTAssertEqual(ExportCap.capBytes, 5 * 1_024 * 1_024)
+        XCTAssertEqual(ExportCap.capBytes, 18 * 1_024 * 1_024)
         XCTAssertTrue(ExportCap.toDrop(files, zipBytes: 100, rawBytes: 400, cap: 200).isEmpty, "under the cap: nothing goes")
         // 1:1 zip, 50 over → 55 raw bytes with the margin → the oldest file only
         XCTAssertEqual(ExportCap.toDrop(files, zipBytes: 250, rawBytes: 250, cap: 200).map(\.name), ["old-r"])

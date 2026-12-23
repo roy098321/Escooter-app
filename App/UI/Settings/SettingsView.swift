@@ -19,7 +19,8 @@ struct SettingsView: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                scooterSection      // N5-2: "Ride not recorded", Export log and Report a problem moved into Developer
+                SendReportSection()      // N13-1: first in Settings, for every rider
+                scooterSection      // N5-2: "Ride not recorded" and Report a problem live in Developer
                 riderSection
                 costsSection
                 dataSection

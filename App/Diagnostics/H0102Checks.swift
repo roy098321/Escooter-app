@@ -20,7 +20,7 @@ enum H0102Checks {
                "a dropped ride names its reason")
         let files = [ExportCap.DetailFile(name: "b", atMs: 2, kind: .raw, bytes: 1), ExportCap.DetailFile(name: "a", atMs: 1, kind: .samples, bytes: 1),
                      ExportCap.DetailFile(name: "a-raw", atMs: 1, kind: .raw, bytes: 1)]
-        expect(ExportCap.dropOrder(files).map(\.name) == ["a-raw", "a", "b"], "over 5 MB: oldest first, raw packets before samples")
+        expect(ExportCap.dropOrder(files).map(\.name) == ["a-raw", "a", "b"], "over the cap: oldest first, raw packets before samples")
         expect(LogRetention.diaryDays == 30 && LogRetention.messageLogDays == 90, "diary 30 days, messages 90 days")
         expect.report("u200")
     }

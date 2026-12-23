@@ -76,60 +76,79 @@ struct MissedRideView: View {
     }
 }
 
-/// B81: Settings → Export log. Everything the app logs in one zip (at most 5 MB, oldest detail left out first).
-struct ExportLogView: View {
+/// N13-1 (batch 13, owner 24 Nov): "Send a ride report", the first row of Settings. One press prepares it, the same row then shares it.
+/// The line about places is always there. Pressing and holding offers the two private versions (N5-1).
+struct SendReportSection: View {
     @State private var result: LogExporter.Result?
-    @State private var error: String?
+    @State private var madeAt = Date.distantPast
     @State private var making = false
-    @State private var level: PrivacyLevel = .full      // N5-1
+    @State private var error: String?
 
     var body: some View {
-        List {
-            Section {
-                Picker("Include", selection: $level) {
-                    ForEach(PrivacyLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+        Section {
+            if let r = result {
+                ShareLink(item: r.url) {
+                    Label("Report ready \u{00B7} Share", systemImage: "square.and.arrow.up").squircle(Theme.ok)
                 }
-                .onChange(of: level) { _, _ in result = nil }
-                Text(level.detail).font(.footnote).foregroundStyle(.secondary)
-            }
-            Section {
-                if let r = result {
-                    ShareLink(item: r.url) {
-                        Label("Share log (\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)))", systemImage: "square.and.arrow.up")
+                .contextMenu { levels }
+            } else {
+                Button { make(.full) } label: {
+                    HStack {
+                        Label(making ? "Preparing\u{2026}" : "Send a ride report", systemImage: "doc.text").squircle(Theme.accent)
+                        Spacer()
+                        if making {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
                     }
-                    if let left = r.leftOut { Text(left).font(.footnote).foregroundStyle(.secondary) }
-                    Button("Make a fresh log") { make() }.disabled(making)
-                } else {
-                    Button {
-                        make()
-                    } label: {
-                        Label(making ? "Preparing\u{2026}" : "Prepare log", systemImage: "doc.zipper")
-                    }
-                    .disabled(making)
+                    .contentShape(Rectangle())
                 }
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-            } footer: {
-                Text("Everything the app logs, at most 5 MB. It stays on this phone unless you share it.")
+                .foregroundStyle(.primary)
+                .disabled(making)
+                .contextMenu { levels }
             }
-            .glassRows()
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(RideReport.disclaimer)
+                if let error { Text(error).foregroundStyle(Theme.danger) }
+            }
         }
-        .glassList()
-        .navigationTitle("Export log")
-        .navigationBarTitleDisplayMode(.inline)
-        .screen("Export log")
+        .glassRows()
+        .onAppear { if Date().timeIntervalSince(madeAt) > 600 { result = nil } }     // an old report is not the one to send
     }
 
-    private func make() {
+    @ViewBuilder private var levels: some View {
+        Button("Without names and places") { make(.trimmed) }
+        Button("Without any GPS") { make(.noGPS) }
+    }
+
+    private func make(_ level: PrivacyLevel) {
+        guard !making else { return }
         making = true
-        DispatchQueue.main.async {
+        result = nil
+        error = nil
+        Task { @MainActor in
             do {
-                result = try LogExporter.make(level: level)
-                error = nil
+                result = try await LogExporter.make(level: level)
+                madeAt = Date()
+                Haptics.success()
             } catch {
-                self.error = "Log failed: \(error.localizedDescription)"
-                Log.error(source: "export", "Export log: \(error.localizedDescription)")
+                self.error = "The report could not be made: \(error.localizedDescription)"
+                Log.error(source: "export", "Ride report: \(error.localizedDescription)")
             }
             making = false
         }
+    }
+}
+
+/// The same row on its own screen (Home's crash card)
+struct SendReportView: View {
+    var body: some View {
+        List { SendReportSection() }
+            .glassList()
+            .navigationTitle("Ride report")
+            .navigationBarTitleDisplayMode(.inline)
+            .screen("Ride report")
     }
 }

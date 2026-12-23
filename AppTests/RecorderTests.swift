@@ -18,8 +18,20 @@ final class RecorderTests: XCTestCase {
         return SimStream(scooter: try sim.events(from: text), phone: [])
     }
 
-    private func recorder(_ db: AppDatabase?, stateURL: URL) -> Recorder {
-        Recorder(database: db, simulated: true, build: "test", stateURL: stateURL, epochOffset: epochOffset)
+    private func recorder(_ db: AppDatabase?, stateURL: URL, hooks: RecorderHooks = .none) -> Recorder {
+        Recorder(database: db, simulated: true, build: "test", stateURL: stateURL, epochOffset: epochOffset, hooks: hooks)
+    }
+
+    /// What the Recorder switched on and off
+    private final class HookCalls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var l: [Bool] = []
+        private var a: [Bool] = []
+        var location: [Bool] { lock.withLock { l } }
+        var active: [Bool] { lock.withLock { a } }
+        var hooks: RecorderHooks {
+            RecorderHooks(rideActive: { [self] on in lock.withLock { a.append(on) } }, location: { [self] on in lock.withLock { l.append(on) } })
+        }
     }
 
     func test_golden_rides1and2_throughTheRecorder_intoATemporaryDatabase() async throws {
@@ -128,8 +140,12 @@ final class RecorderTests: XCTestCase {
         await first.process(inputs.filter { $0.t < killAt })
         // killed: the actor is gone, only the database and the state file remain
         let back = killAt + 3
-        let second = recorder(nil, stateURL: stateURL)
+        let calls = HookCalls()
+        let second = recorder(nil, stateURL: stateURL, hooks: calls.hooks)
         await second.attach(db, now: back)
+        // N13-3 (B119): the resumed ride switches the phone's sensors and "ride active" on again
+        XCTAssertEqual(calls.location, [true])
+        XCTAssertEqual(calls.active, [true])
         await second.process(inputs.filter { $0.t >= back })
         let ids = await second.closedRideIds
         XCTAssertEqual(ids.count, 1)
@@ -149,8 +165,10 @@ final class RecorderTests: XCTestCase {
         let stateURL = Recorder.stateURL(for: db)
         let first = recorder(db, stateURL: stateURL)
         await first.process(inputs.filter { $0.t < killAt })
-        let second = recorder(nil, stateURL: stateURL)
+        let calls = HookCalls()
+        let second = recorder(nil, stateURL: stateURL, hooks: calls.hooks)
         await second.attach(db, now: killAt + 600)
+        XCTAssertFalse(calls.location.contains(true), "a ride that is closed at once needs no GPS")
         let ids = await second.closedRideIds
         XCTAssertEqual(ids.count, 1)
         let q = RideQueries(db)

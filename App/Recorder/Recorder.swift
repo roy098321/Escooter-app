@@ -140,7 +140,12 @@ actor Recorder {
                 rideIds[seq] = nil
                 hooks.log("Discarded an unconfirmed ride left open")
             }
-            if restored.decision == .resume { hooks.log("Resumed the open ride after a relaunch") }
+            if restored.decision == .resume, core.engine.ride != nil {
+                hooks.log("Resumed the open ride after a relaunch")
+                // N13-3 (B119): no second "ride started" comes for this ride, so what it switched on is switched on again here
+                hooks.location(true)
+                if core.engine.rideActive { hooks.rideActive(true) }
+            }
         }
         // Rows still `recording` that the saved state does not own: close them at their last sample
         let owned = core.engine.ride.flatMap { rideIds[$0.seq] }

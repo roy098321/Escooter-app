@@ -18,18 +18,20 @@ struct StatsQueries {
         }
     }
 
+    /// N13-2 (B118): the battery used a ride shows (`usedPctShown`: rested drop, else the next ride's rested start, else energy), not only
+    /// the rested drop: a scooter that is switched off on arrival has none, and those rides counted as 0.
     /// N11-2: `scooterId` nil = all scooters (the default); else only that Garage scooter's rides
     func rides(from: Int64, to: Int64, scooterId: String? = nil) throws -> [StatsRide] {
         try database.writer.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT startAt, utcOffsetMin, kind, distanceM, totalS, usedPct, topSpeedMps FROM ride
+                SELECT startAt, utcOffsetMin, kind, distanceM, totalS, COALESCE(usedPctShown, usedPct) AS used, topSpeedMps FROM ride
                 WHERE endAt IS NOT NULL AND kind IN ('ride', 'shortHop') AND isSimulated = 0 AND startAt >= ? AND startAt < ?
                 AND (? IS NULL OR scooterId = ?) ORDER BY startAt
                 """, arguments: [from, to, scooterId, scooterId]).map { r -> StatsRide in
                 let offset: Int? = r["utcOffsetMin"]
                 let distance: Double? = r["distanceM"]
                 let total: Double? = r["totalS"]
-                let used: Double? = r["usedPct"]
+                let used: Double? = r["used"]
                 let top: Double? = r["topSpeedMps"]
                 return StatsRide(startAt: r["startAt"], utcOffsetMin: offset ?? 0, kind: r["kind"], distanceM: distance ?? 0, totalS: total ?? 0, usedPct: used,
                                  topSpeedMps: top)

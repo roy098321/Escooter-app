@@ -3,17 +3,76 @@ import Foundation
 import GRDB
 import Observation
 
-/// M2-06: "Where to?" on Home picks the route the next ride follows. The choice lives in memory only and is cleared when the ride
-/// that used it is over. (Guessing the destination by itself is Q1, M4.)
+/// M2-06: "Where to?" on Home picks the route the next ride follows, and is cleared when the ride that used it is over.
+/// N13-4 (batch 13): the pick is saved, so it survives the app being closed in the pocket, and holds for a ride that starts within
+/// 15 min (`AdvancePickTracker`, tested in Core). (Guessing the destination by itself is Q1, M4.)
 @Observable
 final class RouteFollowSelection {
     static let shared = RouteFollowSelection()
-    var routeId: String?
+    private(set) var routeId: String?
     /// M6-01 (Q23): follow the fastest combination of this route instead of its usual path (cleared with the route)
-    var combination = false
+    private(set) var combination = false
     /// B31: a saved place chosen as the destination while no saved route ends there (before the ride only: the time and the battery need)
-    var placeId: String?
-    private init() {}
+    private(set) var placeId: String?
+    /// N13-4: whole minutes the pick still holds (Home shows "Next ride · 15 min"); nil without a pick or during its ride
+    private(set) var minutesLeft: Int?
+    @ObservationIgnored private var tracker: AdvancePickTracker
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let key = "corckie.advancePick"
+
+    init(defaults: UserDefaults = .standard, nowMs: Int64 = RouteFollowSelection.now()) {
+        self.defaults = defaults
+        tracker = AdvancePickTracker(saved: AdvancePick.parse(defaults.string(forKey: Self.key)), nowMs: nowMs)
+        if let p = tracker.pick {
+            setKey(p.key)
+            combination = p.combination
+        }
+        minutesLeft = tracker.pick?.minutesLeft(atMs: nowMs)
+    }
+
+    static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    private func setKey(_ key: String?) {
+        let place = key.flatMap { QuickDialLoader.placeId(fromKey: $0) }
+        placeId = place
+        routeId = place == nil ? key : nil
+    }
+
+    /// The choice as it stands now is a new pick: its 15 min start over
+    private func stamp(nowMs: Int64 = RouteFollowSelection.now()) {
+        tracker.choose(key: chosenKey, combination: combination, nowMs: nowMs)
+        save()
+        minutesLeft = tracker.pick?.minutesLeft(atMs: nowMs)
+    }
+
+    private func save() {
+        if let json = tracker.pick?.json { defaults.set(json, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
+    }
+
+    /// About once a second (RecorderService). Writes only when something changed.
+    func tick(rideOn: Bool, riding: Bool, nowMs: Int64 = RouteFollowSelection.now()) {
+        let before = tracker.pick
+        tracker.tick(rideOn: rideOn, riding: riding, nowMs: nowMs)
+        if tracker.pick != before {
+            save()
+            if tracker.pick == nil {
+                setKey(nil)
+                combination = false
+            }
+        }
+        let left = tracker.pick?.minutesLeft(atMs: nowMs)
+        if left != minutesLeft { minutesLeft = left }
+    }
+
+    func dropIfOver() {
+        guard !tracker.recording else { return }
+        tick(rideOn: false, riding: false)
+    }
+
+    /// Picks `key` (never clears it when it is the one already picked, unlike `choose`); its 15 min start over
+    func pick(key: String?) {
+        if let key, key == chosenKey { stamp() } else { choose(key: key) }
+    }
 
     /// The id the Where to? list and the quick dial use: the route id, else "place:<id>"
     var chosenKey: String? { routeId ?? placeId.map { QuickDialLoader.placePrefix + $0 } }
@@ -34,11 +93,7 @@ final class RouteFollowSelection {
             placeId = nil
             combination = false
         }
-    }
-
-    func toggle(_ id: String) {
-        routeId = routeId == id ? nil : id
-        combination = false
+        stamp()
     }
 
     /// Route card → "Follow this next ride": the next ride follows the combination (tap again to stop)
@@ -47,9 +102,11 @@ final class RouteFollowSelection {
             routeId = nil
             combination = false
         } else {
+            placeId = nil
             routeId = id
             combination = true
         }
+        stamp()
     }
 }
 

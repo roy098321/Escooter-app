@@ -247,6 +247,9 @@ struct StatsView: View {
                 StatTile(value: StatsCalc.charges(e.fullCharges), label: "Full charges used")
                 if !m.packUnknown { StatTile(value: String(format: "%.1f kWh", e.kWh), label: "Electricity") }
             }
+            if let note = StatsCalc.withoutBatteryNote(m.totals.ridesWithoutBattery) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
         } else {
             emptyCard
         }

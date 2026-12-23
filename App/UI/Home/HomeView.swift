@@ -166,7 +166,7 @@ struct HomeView: View {
         }
         .onChange(of: RecorderService.shared.summaryRideId) { _, _ in reloadLastRide() }
         .onChange(of: RecorderService.shared.rideShown) { _, active in
-            if !active { loadReady = false; loadSelectorFromStore(); RouteFollowSelection.shared.placeId = nil }
+            if !active { loadReady = false; loadSelectorFromStore() }      // N13-4: the pick is cleared by its own rules
         }
         .onChange(of: ConnectionWatch.shared.token) { _, _ in reloadLastRide() }
         .onChange(of: typeSize) { _, _ in reloadLastRide() }
@@ -520,7 +520,7 @@ struct HomeView: View {
         Haptics.tick()
         guard preview == nil else { return }
         if let id {
-            if selectedRoute != id { RouteFollowSelection.shared.choose(key: id) }
+            RouteFollowSelection.shared.pick(key: id)
         } else {
             RouteFollowSelection.shared.choose(key: nil)
         }
@@ -595,9 +595,16 @@ struct HomeView: View {
         .accessibilityLabel("Continue to \(trip.placeName)")
     }
 
+    /// N13-4: "Next ride · 15 min" under the chosen place
+    private var nextRideLine: String? {
+        guard hereLine == nil, selectedRoute != nil else { return nil }
+        return (preview != nil ? 15 : RouteFollowSelection.shared.minutesLeft).map { AdvancePick.line(minutesLeft: $0) }
+    }
+
     private var whereToRow: some View {
         let warning = hereLine == nil ? preRideWarning : nil
         return QuickDialRow(items: shownQuick, selectedKey: selectedRoute, summary: hereLine ?? whereToSummary, warning: warning,
+                            nextRide: nextRideLine,
                             onTap: quickTapped, onClear: clearTapped, onMore: { showWhereTo = true })
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -693,7 +700,7 @@ struct HomeView: View {
             Label("The app closed unexpectedly last time", systemImage: "exclamationmark.triangle")
                 .font(.subheadline.weight(.semibold))
             HStack {
-                NavigationLink("Share crash report") { ExportLogView() }      // N5-2 / T5
+                NavigationLink("Share crash report") { SendReportView() }      // N5-2 / T5, N13-1
                 Spacer()
                 Button("Dismiss") { crashDismissed = true }
             }
@@ -744,7 +751,7 @@ struct HomeView: View {
         quick = loaded.items
         rows = loaded.rows
         if let failure = QuickDialLoader.lastFailure { Log.error(source: "home", "B55: quick dial load failed: \(failure)") }
-        if let id = RouteFollowSelection.shared.chosenKey, !chips.contains(where: { $0.routeId == id }) { RouteFollowSelection.shared.choose(key: nil) }
+        if let id = RouteFollowSelection.shared.chosenKey, !chips.isEmpty, !chips.contains(where: { $0.routeId == id }) { RouteFollowSelection.shared.choose(key: nil) }
         parked = ParkedResolver.current(database: db, simulated: ScreenSimulator.shared.active)
         gap = ScreenSimulator.shared.active ? nil : ConnectionWatch.visibleGap(db)
         let real = ((try? RideQueries(db).rides()) ?? []).filter { !$0.isSimulated }      // T11

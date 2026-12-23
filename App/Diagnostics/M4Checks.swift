@@ -195,7 +195,7 @@ enum StatsCheck {
             let m = StatsLoader.load(temp, span: .month, mode: .rolling, nowMs: r.nowMs, utcOffsetMin: FactorSeed.utcOffsetMin)
             let from = r.nowMs - 30 * 86_400_000
             let sums = try temp.writer.read { db in
-                try Row.fetchOne(db, sql: "SELECT COUNT(*) AS n, SUM(distanceM) AS d, SUM(usedPct) AS u FROM ride WHERE startAt >= ? AND startAt < ?", arguments: [from, r.nowMs + 1])
+                try Row.fetchOne(db, sql: "SELECT COUNT(*) AS n, SUM(distanceM) AS d, SUM(COALESCE(usedPctShown, usedPct)) AS u FROM ride WHERE startAt >= ? AND startAt < ?", arguments: [from, r.nowMs + 1])
             }
             let n: Int = sums?["n"] ?? -1
             let d: Double = sums?["d"] ?? -1

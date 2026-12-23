@@ -5,7 +5,7 @@ import Foundation
 /// - the report's time window ("When did you ride?")
 /// - the one-line cause the app gives when it can tell
 /// - how long each log is kept (owner, 9 Nov)
-/// - which detail the 5 MB export drops first (oldest first; per ride its raw packets, then its samples)
+/// - which detail the ride report drops first when it is too big (least interesting, then oldest; per ride raw packets before samples)
 
 /// One diary event: "<epoch ms>\t<kind>\t<text>" (kinds: app, bluetooth, ride, phone, log, voice, notification, report)
 public struct DiaryLine: Equatable, Sendable {
@@ -126,9 +126,9 @@ public enum MissedRideGuess {
     }
 }
 
-/// The 5 MB cap of Export log: which detail files go first
+/// The cap of the ride report: which detail files go first
 public enum ExportCap {
-    public static let capBytes = 5 * 1_024 * 1_024
+    public static let capBytes = RideReport.capBytes
 
     public struct DetailFile: Equatable, Sendable {
         public enum Kind: Int, Sendable { case raw = 0, samples = 1 }
@@ -137,8 +137,14 @@ public enum ExportCap {
         public var atMs: Int64
         public var kind: Kind
         public var bytes: Int
+        /// N13-1: how much this ride matters (`ReportReason`); the lowest goes first
+        public var score: Int
+        /// N13-1: always stays (the newest rides)
+        public var keep: Bool
 
-        public init(name: String, atMs: Int64, kind: Kind, bytes: Int) {
+        public init(name: String, atMs: Int64, kind: Kind, bytes: Int, score: Int = 0, keep: Bool = false) {
+            self.score = score
+            self.keep = keep
             self.name = name
             self.atMs = atMs
             self.kind = kind
@@ -146,9 +152,9 @@ public enum ExportCap {
         }
     }
 
-    /// Oldest ride first; per ride its raw packets before its samples
+    /// Least interesting first, then the oldest ride; per ride its raw packets before its samples. Files to keep are not in it.
     public static func dropOrder(_ files: [DetailFile]) -> [DetailFile] {
-        files.sorted { a, b in a.atMs != b.atMs ? a.atMs < b.atMs : a.kind.rawValue < b.kind.rawValue }
+        files.filter { !$0.keep }.sorted { a, b in a.score != b.score ? a.score < b.score : a.atMs != b.atMs ? a.atMs < b.atMs : a.kind.rawValue < b.kind.rawValue }
     }
 
     /// The files to drop so a zip of `zipBytes` (from `rawBytes` before zipping) fits under the cap; +10 % margin (G2)

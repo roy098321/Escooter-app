@@ -1,5 +1,36 @@
 [
   {
+    "version": "113.271226.00",
+    "headline": "Pick where you're going before you gear up",
+    "items": [
+      {
+        "symbol": "mappin.and.ellipse",
+        "title": "Pick your destination early",
+        "line": "Choose a place, put the phone away, and start riding within 15 minutes. The app knows where you're going."
+      },
+      {
+        "symbol": "location.fill",
+        "title": "No more rides without a map",
+        "line": "If the app restarts as you set off, GPS and the ride screen now come back by themselves."
+      },
+      {
+        "symbol": "battery.100percent",
+        "title": "Charges counted right",
+        "line": "Rides where you switch the scooter off on arrival now count in charges, energy and cost."
+      },
+      {
+        "symbol": "doc.text",
+        "title": "Send a ride report",
+        "line": "First row in Settings. One press prepares it, one more shares it."
+      }
+    ],
+    "smallerFixes": 2,
+    "full": [
+      "Asking Siri to ride to a place while the scooter is off keeps the place for your next ride.",
+      "Stats says so when a ride had no battery reading."
+    ]
+  },
+  {
     "version": "112.131226.01",
     "headline": "Two new scooters, in beta",
     "items": [

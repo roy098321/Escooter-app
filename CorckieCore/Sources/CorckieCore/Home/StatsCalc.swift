@@ -95,6 +95,8 @@ public struct StatsTotals: Equatable, Sendable {
     public var seconds = 0.0
     /// M35: sum of used % of rides and short hops / 100, shown "~", 1 decimal
     public var charges = 0.0
+    /// N13-2: real rides with no battery number at all (they add 0 to the charges)
+    public var ridesWithoutBattery = 0
     public var electricityIls = 0.0
     /// M35b: nil without a fuel price
     public var fuelSavedIls: Double?
@@ -208,6 +210,7 @@ public enum StatsCalc {
                 }
             }
             let used = r.usedPct ?? 0
+            if r.usedPct == nil, r.kind != "shortHop" { t.ridesWithoutBattery += 1 }
             let dayKey = RideListLogic.dayKey(RideListLogic.localDay(startAt: r.startAt, utcOffsetMin: r.utcOffsetMin))
             let rate = prices.electricityHistory?.value(on: dayKey) ?? prices.electricityIlsPerKwh
             elec += rideCostIls(r, prices: prices)      // A-16: the same number as the ride summary's Cost tile
@@ -319,6 +322,11 @@ public enum StatsCalc {
     public static func duration(_ s: Double) -> String {
         let h = Int(s) / 3600, m = (Int(s) % 3600) / 60
         return h > 0 ? "\(h) h \(m) min" : "\(m) min"
+    }
+
+    /// N13-2: under the Energy numbers when some rides could not be counted; nil when all were
+    public static func withoutBatteryNote(_ n: Int) -> String? {
+        n <= 0 ? nil : n == 1 ? "1 ride had no battery reading and is not counted." : "\(n) rides had no battery reading and are not counted."
     }
 
     /// "~1.4 charges"

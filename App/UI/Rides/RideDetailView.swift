@@ -875,9 +875,10 @@ enum RideDetailLoader {
         var model = RideSummaryBuilder.build(input, gaps: gaps, points: points)
         // A-16 (batch 9): Cost (the Stats calculation, so a week's rides add up to its Electricity) and km left at the end level
         if !r.isSimulated {
+            let used = CalibrationUpdater.shownUsed(db, rideId: r.id, usedPct: r.usedPct)      // N13-2: the same number as Stats
             let costRide = StatsRide(startAt: r.startAt, utcOffsetMin: r.utcOffsetMin ?? 0, kind: r.kind, distanceM: r.distanceM ?? 0,
-                                     totalS: r.totalS ?? 0, usedPct: r.usedPct)
-            if r.usedPct != nil { model.costText = StatsCalc.money(StatsCalc.rideCostIls(costRide, prices: StatsLoader.prices(db))) }
+                                     totalS: r.totalS ?? 0, usedPct: used)
+            if used != nil { model.costText = StatsCalc.money(StatsCalc.rideCostIls(costRide, prices: StatsLoader.prices(db))) }
             let endPct = model.batteryEnds?.endPct ?? r.endRestPct
             let range = BatteryOverview.load(db, currentPct: endPct ?? 50, connected: false).range
             model.kmLeftText = KmLeft.summaryText(endPct == nil ? nil : KmLeft.km(levelPct: endPct.map { $0.rounded() }, range: range))

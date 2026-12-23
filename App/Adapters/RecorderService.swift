@@ -52,6 +52,8 @@ final class RecorderService {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var attached = false
     @ObservationIgnored private var locationByRecorder = false
+    /// N13-3: a ride that records without GPS and barometer gets them started again
+    @ObservationIgnored private var sensorWatch = SensorWatch()
 
     private init() {
         let (stream, continuation) = AsyncStream.makeStream(of: (RecorderInput, Double).self, bufferingPolicy: .unbounded)
@@ -143,6 +145,7 @@ final class RecorderService {
     func scooterConnected(at date: Date) {
         let t = EngineClock.shared.fromWall(date)
         send(.scooter(TimedScooterEvent(t: t, event: .connected)), at: t)
+        RouteFollowSelection.shared.dropIfOver()  // N13-4: the Ready card must not show a pick that ran out while the app slept
         FaultSwitchOn.shared.connected()          // N10-12: F11 / F12 / F16 on the first readings
         // N7-1: the Ready card, once the first battery reading has settled
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
@@ -191,6 +194,15 @@ final class RecorderService {
         // M2-06: the route chosen with Where to? is followed from the start of the ride to its end (once per ride).
         // M2-09 (Q9): at ride start, when the way back will not fit, one warning (needs the battery reading, so it waits for it).
         let rideOn = input.phase == .starting || input.phase == .riding
+        // N13-4: the destination picked in advance: 15 min for a ride to start, kept while the scooter is wheeled out, gone after the ride
+        let hadPick = RouteFollowSelection.shared.chosenKey != nil
+        RouteFollowSelection.shared.tick(rideOn: rideOn, riding: engaged)
+        if hadPick, RouteFollowSelection.shared.chosenKey == nil { Log.info(source: "recorder", "Destination cleared (\(rideOn ? "ran out before the ride" : "ride over or 15 min passed"))") }
+        if !fromSimulator, sensorWatch.shouldRestart(rideOn: rideOn, allowed: !input.locationDenied && !input.phoneGpsOff,
+                                                     lastDataAt: PhoneSensors.shared.lastDataAt, now: Date().timeIntervalSince1970) {
+            Log.warning(source: "location", "Sensors were silent for 20 s in a ride: started again (they were \(PhoneSensors.shared.recording ? "on" : "off"))")
+            if PhoneSensors.shared.recording { PhoneSensors.shared.restart() } else { setLocation(true) }
+        }
         // Batch 4 (D-PR-09): the ride's one smoothed battery level, for the dashboard, the voice and the warnings
         if rideOn {
             input.smoothedBatteryPct = RideBatteryService.shared.tick(input, at: time ?? Self.now(), database: AppModel.shared.displayDatabase)
@@ -201,6 +213,7 @@ final class RecorderService {
         if rideOn, !followChecked, input.scooterBatteryPct != nil || input.phase == .riding {
             followChecked = true
             etaLogged = 0
+            if RouteFollowSelection.shared.chosenKey != nil { Log.info(source: "recorder", "Picked in advance: the ride has its destination") }
             if !fromSimulator, let real = AppModel.shared.database {
                 // T-00 part 2: the real range and the calibration the ride starts with go in the prediction log
                 let nowMs = FieldKitService.nowMs()
@@ -229,9 +242,7 @@ final class RecorderService {
                 }
             }
         } else if !rideOn, followChecked {
-            followChecked = false
-            RouteFollowSelection.shared.routeId = nil
-            RouteFollowSelection.shared.combination = false
+            followChecked = false      // N13-4: the pick itself is cleared by `tick` above (not when the ride was only dropped)
         }
         EngineClock.shared.check(rideActive: rideOn)                    // M6-06: a changed phone clock
         if rideOn, !fromSimulator, let real = AppModel.shared.database {

@@ -46,7 +46,7 @@ final class Batch105Tests: XCTestCase {
             XCTAssertFalse(dev.contains(gone), gone)
         }
         for kept in ["ChecksView()", "ResultsView()", "CrashView()", "BackupView()", "ScooterCheckView()", "SimulatorView()",
-                     "ExportLogView()", "ReportProblemView()"] {
+                     "ReportProblemView()"] {      // N13-1: Export log became Settings, Send a ride report
             XCTAssertTrue(dev.contains(kept), kept)
         }
     }

@@ -35,6 +35,8 @@ final class PhoneSensors: NSObject {
     private(set) var longestGapS = 0.0
 
     private(set) var recording = false
+    /// N13-3: when the last fix or barometer reading came (epoch seconds)
+    @ObservationIgnored private(set) var lastDataAt: Double?
     /// M6-06 (C28): what the phone's battery allows the GPS to do (normal, less often below 20% or in Low Power Mode, off below 10%)
     private(set) var gpsMode: PhoneGps = .normal
     /// M6-06: the rider turned location off for the app
@@ -118,6 +120,21 @@ final class PhoneSensors: NSObject {
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
+        startAltimeter()
+        recording = true
+        applyPolicy(force: true)
+    }
+
+    /// N13-3: the sensors should be running but nothing came: stop and start both (`SensorWatch` decides when)
+    func restart() {
+        manager.stopUpdatingLocation()
+        altimeter.stopRelativeAltitudeUpdates()
+        manager.allowsBackgroundLocationUpdates = true
+        startAltimeter()
+        applyPolicy(force: true)
+    }
+
+    private func startAltimeter() {
         if CMAltimeter.isRelativeAltitudeAvailable() {
             altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, error in
                 guard let self else { return }
@@ -126,6 +143,7 @@ final class PhoneSensors: NSObject {
                     return
                 }
                 guard let data else { return }
+                self.lastDataAt = Date().timeIntervalSince1970
                 RecorderService.shared.barometer(relativeAltitudeM: data.relativeAltitude.doubleValue,
                                                  pressureKPa: data.pressure.doubleValue, at: Date())
                 let background = self.inBackground
@@ -138,8 +156,6 @@ final class PhoneSensors: NSObject {
                 }
             }
         }
-        recording = true
-        applyPolicy(force: true)
     }
 
     /// Asks for location once, without recording (for outside-data requests).
@@ -201,6 +217,7 @@ final class PhoneSensors: NSObject {
 extension PhoneSensors: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let last = locations.last else { return }
+        lastDataAt = Date().timeIntervalSince1970
         // M1-09: every fix goes to the Recorder (the ride engine filters by accuracy, T28)
         for l in locations {
             RecorderService.shared.fix(lat: l.coordinate.latitude, lon: l.coordinate.longitude, hAccM: l.horizontalAccuracy,

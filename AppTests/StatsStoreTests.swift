@@ -26,7 +26,7 @@ final class StatsStoreTests: XCTestCase {
         let m = StatsLoader.load(db, span: .month, mode: .rolling, nowMs: r.nowMs, utcOffsetMin: FactorSeed.utcOffsetMin)
         let from = r.nowMs - 30 * 86_400_000
         let sums = try db.writer.read { d in
-            try Row.fetchOne(d, sql: "SELECT COUNT(*) AS n, SUM(distanceM) AS dist, SUM(usedPct) AS used FROM ride WHERE startAt >= ? AND startAt < ?", arguments: [from, r.nowMs + 1])
+            try Row.fetchOne(d, sql: "SELECT COUNT(*) AS n, SUM(distanceM) AS dist, SUM(COALESCE(usedPctShown, usedPct)) AS used FROM ride WHERE startAt >= ? AND startAt < ?", arguments: [from, r.nowMs + 1])
         }
         let n: Int = sums?["n"] ?? -1
         let dist: Double = sums?["dist"] ?? -1
@@ -37,6 +37,39 @@ final class StatsStoreTests: XCTestCase {
         XCTAssertEqual(m.totals.charges, used / 100, accuracy: 0.0001)
         XCTAssertEqual(m.totals.barsKm.count, 30)
         XCTAssertEqual(m.totals.barsKm.reduce(0, +), dist / 1000, accuracy: 0.01)
+    }
+
+    /// N13-2 (B118): a scooter switched off on arrival has no rested end; the shown battery use counts
+    func test_switchedOffRidesCountInTheCharges() throws {
+        let db = try open()
+        let now: Int64 = 1_790_000_000_000
+        let used: [(Double?, Double?)] = [(10, 10), (nil, 24), (nil, 30), (nil, nil)]
+        try db.writer.write { d in
+            for (i, v) in used.enumerated() {
+                try d.execute(sql: "INSERT INTO ride (id, kind, status, startAt, endAt, utcOffsetMin, distanceM, totalS, usedPct, usedPctShown) VALUES (?, 'ride', 'ended', ?, ?, 0, 9000, 900, ?, ?)",
+                              arguments: ["r\(i)", now - 86_400_000 + Int64(i) * 3_600_000, now - 86_400_000 + Int64(i) * 3_600_000 + 900_000, v.0, v.1])
+            }
+        }
+        let m = StatsLoader.load(db, span: .week, mode: .rolling, nowMs: now, utcOffsetMin: 0)
+        XCTAssertEqual(m.totals.rides, 4)
+        XCTAssertEqual(m.totals.charges, 0.64, accuracy: 0.0001)
+        XCTAssertEqual(m.totals.ridesWithoutBattery, 1)
+    }
+
+    /// N13-4: the pick is saved: a new start of the app has it, 16 min later it is gone
+    func test_pickedDestinationSurvivesARestart() throws {
+        let name = "corckie-pick-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let first = RouteFollowSelection(defaults: defaults)
+        first.choose(key: "place:a")
+        XCTAssertEqual(first.minutesLeft, 15)
+        let again = RouteFollowSelection(defaults: defaults)
+        XCTAssertEqual(again.placeId, "a")
+        XCTAssertEqual(again.chosenKey, first.chosenKey)
+        XCTAssertNil(RouteFollowSelection(defaults: defaults, nowMs: RouteFollowSelection.now() + 16 * 60_000).chosenKey)
+        again.choose(key: "place:a")
+        XCTAssertNil(RouteFollowSelection(defaults: defaults).chosenKey, "tapped again = no destination")
     }
 
     func test_emptyPeriodAndTexts() throws {
